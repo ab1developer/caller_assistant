@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Call Desk</title><link rel="stylesheet" href="/styles.css"><script src="/app.js" defer></script><script src="/features.js" defer></script></head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">⌁</span><div>Call Desk<small>YOUR PERSONAL AI CALLER</small></div></div>
+    <nav aria-label="Main navigation">
+      <button class="nav active" data-view="assistant"><span>◈</span> Assistant</button>
+      <button class="nav" data-view="history"><span>◷</span> Call history</button>
+      <button class="nav" data-view="settings"><span>⚙</span> Settings</button>
+    </nav>
+    <div class="sidebar-note"><span class="eyebrow">ONE CONVERSATION. LESS ADMIN.</span><p>You set the goal.<br>Your assistant makes the call.</p></div>
+    <div class="connection"><span id="connection-dot" class="dot"></span><div>SIP connection<small id="connection-label">Getting ready…</small></div></div>
+    <div class="version">Windows desktop · <span id="version">1.0</span></div>
+  </aside>
+  <main>
+    <header><div><span class="eyebrow" id="page-eyebrow">YOUR CALLING WORKSPACE</span><h1 id="page-title">Assistant</h1></div><button class="secondary" id="new-chat">＋ New conversation</button></header>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <section id="recovery" class="recovery hidden" role="alert"><div><strong>Check your previous call</strong><p id="recovery-text"></p></div><button id="resolve" class="secondary">I checked that the call ended</button></section>
+    <section id="assistant-view" class="view assistant-layout">
+      <div class="conversation">
+        <div id="setup-banner" class="setup-banner hidden"><div><strong>Set up your SIP account to make calls</strong><p>Choose an installed Ollama model and add your SIP details in Settings.</p></div><button class="secondary" id="open-settings">Open settings</button></div>
+        <div id="messages" class="messages" aria-live="polite">
+          <div id="welcome" class="welcome"><div class="welcome-icon">⌁</div><span class="eyebrow">A LITTLE HELP, ON THE LINE</span><h2>What can I call<br>about for you?</h2><p>Describe the task and include a phone number.<br>I’ll prepare the call for you to review.</p>
+            <div class="suggestions"><button data-prompt="Call [international phone number] and ask about their opening hours this weekend."><span>◷</span><strong>Ask a quick question</strong><small>Opening hours, availability, details</small></button><button data-prompt="Call [international phone number] and ask for an appointment on Monday. Check with me before agreeing to a different day."><span>▦</span><strong>Arrange an appointment</strong><small>With your preferences and limits</small></button></div>
+            <button id="demo" class="demo-link">Try a simulated call · no accounts needed</button>
+          </div>
+        </div>
+        <form id="chat-form" class="composer"><label class="sr-only" for="prompt">Message your calling assistant</label><textarea id="prompt" rows="2" maxlength="4000" placeholder="Call +1… and ask about…"></textarea><div class="composer-footer"><span id="composer-hint">You review the destination before a real call.</span><button class="primary" id="send" type="submit">Send</button></div></form>
+        <p class="privacy-note">AI and speech run on this PC. Your SIP provider handles the phone connection.</p>
+      </div>
+      <aside class="call-panel">
+        <div class="panel-heading"><span class="eyebrow">ON THE LINE</span><span id="call-state" class="pill">No active call</span></div>
+        <div class="call-identity"><div class="phone-symbol">☎</div><h2 id="call-title">Ready when you are</h2><p id="call-number">Your call will appear here.</p><small id="call-duration"></small></div>
+        <div id="call-actions" class="hidden"><div class="control-row"><button class="secondary" id="toggle-keypad">Keypad</button><button id="hangup" class="danger">End call</button></div><div id="keypad" class="keypad hidden" aria-label="Telephone keypad"></div></div>
+        <div id="decision" class="decision hidden"><strong>Your input is needed</strong><p>Read the recent transcript, then send your answer below.</p></div>
+        <div class="transcript-heading"><h3>Live transcript</h3><span id="transcript-badge">PRIVATE SESSION</span></div>
+        <div id="transcript" class="transcript"><div class="transcript-empty">Follow both sides of the conversation here, and step in whenever you need to.</div></div>
+        <div class="panel-bottom"><span>✦</span><p>The AI introduces itself as your assistant and checks with you before decisions outside your brief.</p></div>
+      </aside>
+    </section>
+    <section id="history-view" class="view hidden"><div class="section-intro"><h2>Conversation archive</h2><p>New transcripts and recordings are stored encrypted on this PC.</p></div>
+      <form id="archive-search-form" class="archive-search"><input id="archive-search" placeholder="Search by number or title" aria-label="Search the archive"><button class="secondary">Search</button></form>
+      <div class="archive-layout"><div><div id="history-list"></div><button id="archive-more" class="secondary hidden">Show more</button></div>
+      <article id="archive-detail" class="settings-card hidden"><div class="archive-detail-heading"><h3 id="archive-title"></h3><button id="close-archive" class="secondary">Close</button></div><p id="archive-meta" class="field-note"></p><p id="archive-brief"></p>
+      <button id="load-archive-audio" class="secondary hidden">Play recording</button><audio id="archive-audio" controls class="hidden"></audio><p id="archive-audio-note" class="field-note"></p><div id="archive-transcript"></div></article></div>
+    </section>
+    <section id="settings-view" class="view hidden">
+      <div class="section-intro"><h2>Make Call Desk yours</h2><p>Choose a local model, a voice, and your SIP provider.</p></div>
+      <form id="settings-form" class="settings-grid">
+        <article class="settings-card"><div class="settings-card-title"><span class="step-icon">✦</span><div><h3>Ollama · local AI</h3><p>Your models, running on this PC</p></div></div>
+          <label>Ollama address<input id="ollamaOrigin" name="ollamaOrigin" value="http://127.0.0.1:11434" autocomplete="off"><small>Keep Ollama running while you use Call Desk.</small></label>
+          <label>Local model<select id="plannerModel" name="plannerModel"><option value="llama3.1:latest">llama3.1:latest</option></select><small>Used for call planning and spoken replies. Cloud models are excluded.</small></label>
+          <button type="button" id="refresh-models" class="secondary">Refresh models</button> <button type="button" id="check" class="secondary">Check local setup</button><p id="check-result" class="field-note" role="status"></p>
+        </article>
+        <article class="settings-card"><div class="settings-card-title"><span class="step-icon">☎</span><div><h3>SIP account</h3><p>Requires TLS signaling and SRTP audio</p></div></div>
+          <div class="sip-endpoint-fields">
+            <label>SIP server<input name="sipHost" id="sipHost" autocomplete="off" placeholder="sip.example.com"><small>Use your provider’s TLS server or outbound proxy hostname.</small></label>
+            <label>TLS port<input name="sipPort" id="sipPort" type="number" min="1" max="65535" value="5061"></label>
+          </div>
+          <label>SIP account name<input name="sipUsername" id="sipUsername" autocomplete="off" placeholder="Username or extension"><small>Enter the part before @ in your SIP address.</small></label>
+          <label>SIP password<input name="sipPassword" id="sipPassword" type="password" autocomplete="off" placeholder="Your SIP password"><small id="sip-status">Use the password for your SIP account.</small></label>
+          <details class="sip-advanced">
+            <summary>Advanced SIP settings</summary>
+            <label>SIP domain<input name="sipDomain" id="sipDomain" autocomplete="off" placeholder="Defaults to the SIP server"><small>Set this if the domain in your SIP address differs from the server.</small></label>
+            <label>Authentication login<input name="sipAuthUsername" id="sipAuthUsername" autocomplete="off" placeholder="Defaults to the account name"></label>
+            <label>STUN server<input name="sipStunServer" id="sipStunServer" autocomplete="off" placeholder="Optional, e.g. stun.example.com:3478"></label>
+            <label>Preferred caller ID<input name="callerNumber" id="callerNumber" placeholder="Optional, e.g. +14165550123" autocomplete="off"><small>Your SIP provider determines which number is shown.</small></label>
+          </details>
+        </article>
+        <article class="settings-card"><div class="settings-card-title"><span class="step-icon">✓</span><div><h3>Calling preferences</h3><p>The boundaries your assistant works within</p></div></div>
+          <label>Your name<input id="ownerName" name="ownerName" placeholder="How the assistant introduces you" autocomplete="off"></label>
+          <label>Allowed destination prefixes<input id="allowedPrefixes" name="allowedPrefixes" placeholder="+1,+44" autocomplete="off"><small>Only numbers beginning with these prefixes can be dialed. Leave empty to keep real calling disabled.</small></label>
+          <label>Maximum call length (minutes)<input id="maxMinutes" name="maxMinutes" type="number" min="1" max="30" value="5"><small>Call Desk requests hangup at this limit.</small></label>
+        </article>
+        <article class="settings-card"><div class="settings-card-title"><span class="step-icon">♫</span><div><h3>Language and voice</h3><p>Speech recognition and synthesis</p></div></div>
+          <label>Call language<select id="speechLanguage" name="speechLanguage"></select></label>
+          <label>Piper voice<select id="voiceId" name="voiceId"></select></label>
+          <label id="speaker-label" class="hidden">Speaker<select id="voiceSpeaker" name="voiceSpeaker"><option value="0">0</option></select></label>
+          <p id="voice-info" class="field-note"></p><button id="install-voice" type="button" class="secondary">Download voice</button><p id="voice-download" class="field-note" role="status"></p>
+          <label>Preview text<textarea id="voice-preview-text" rows="2" maxlength="500" placeholder="Enter your own text or leave blank for a sample"></textarea></label>
+          <button id="preview-voice" type="button" class="secondary">Preview voice</button><audio id="voice-preview-audio" controls class="hidden"></audio>
+          <p class="field-note">Each download includes the voice and its model card. Installed voices run locally.</p>
+        </article>
+        <article class="settings-card"><div class="settings-card-title"><span class="step-icon">✎</span><div><h3>System prompt</h3><p>Set the local model’s style and behavior</p></div></div>
+          <label class="check-label"><input type="checkbox" id="useSystemPrompt" name="useSystemPrompt"> Use a custom system prompt</label>
+          <label>Model instructions<textarea id="systemPrompt" name="systemPrompt" rows="9" maxlength="8000" placeholder="Keep replies brief, introduce yourself as my assistant, and ask me before accepting any terms."></textarea></label>
+          <p class="field-note">Applies to call planning and dialogue. The app still validates numbers, confirms calls, and asks you to make decisions outside the brief. Up to 8,000 characters.</p>
+        </article>
+        <article class="settings-card"><div class="settings-card-title"><span class="step-icon">◷</span><div><h3>Call archiving</h3><p>Saved on this PC</p></div></div>
+          <label class="check-label"><input type="checkbox" id="archiveEnabled" name="archiveEnabled"> Save transcripts for new calls</label>
+          <label class="check-label"><input type="checkbox" id="recordAudio" name="recordAudio"> Also save audio recordings</label>
+          <p class="field-note">Open saved transcripts, call briefs, and recordings in Call history. Changes apply to future calls.</p>
+        </article>
+        <article class="settings-card"><div class="settings-card-title"><span class="step-icon">◈</span><div><h3>Connect an AI client</h3><p>Optional MCP access to this desktop app</p></div></div><p class="field-note">Keep Call Desk open. Add the installed app as an MCP server in a compatible client, then ask it to check <code>caller_status</code>.</p><pre id="mcp-config"></pre><button type="button" id="copy-mcp" class="secondary">Copy MCP configuration</button><p class="field-note">The desktop app does not automatically add a connector to ChatGPT Web.</p></article>
+        <div class="settings-footer"><p>Enter your SIP password again when changing the server or account.</p><div><button id="disconnect" class="secondary" type="button">Disconnect account</button> <button id="save-settings" class="primary" type="submit">Save settings</button></div></div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

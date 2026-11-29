@@ -1,0 +1,76 @@
+{
+  "name": "call-desk",
+  "version": "1.3.0",
+  "description": "A personal Windows AI calling assistant for SIP accounts",
+  "author": "Call Desk",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "build:mcp": "node scripts/build-mcp.mjs",
+    "pack": "npm run build:mcp && electron-builder --dir",
+    "dist": "npm run build:mcp && electron-builder --win nsis"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "electron": "^42.0.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1"
+  },
+  "build": {
+    "appId": "local.calldesk",
+    "productName": "Call Desk",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "desktop/**/*",
+      "src/**/*",
+      "ui/**/*",
+      "assets/**/*",
+      "package.json",
+      "THIRD_PARTY_LICENSE.txt"
+    ],
+    "asar": true,
+    "extraResources": [
+      {
+        "from": "build/mcp-host.cjs",
+        "to": "mcp-host.cjs"
+      },
+      {
+        "from": "native",
+        "to": "native",
+        "filter": [
+          "engine.py",
+          "runtime/**/*",
+          "models/**/*",
+          "requirements-lock.txt",
+          "LICENSES.md",
+          "!models/en_US-lessac-medium.*",
+          "!**/__pycache__/**/*",
+          "!**/.cache/**/*",
+          "!runtime/Lib/site-packages/pip/**/*",
+          "!runtime/Lib/site-packages/pip-*.dist-info/**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico",
+      "signExecutable": false
+    },
+    "nsis": {
+      "guid": "c0935690-fcfc-5be7-9451-eb2dfbfd7a7e",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}
