@@ -11,10 +11,10 @@ The intended workflow is: describe a task and exact international phone number, 
 ## Workspace layout
 
 - `zadarma-call-desk/`: active application; make implementation changes here.
-- `chatgpt-phone-calls/`: upstream reference checkout from `Daaaaave/chatgpt-phone-calls`, commit `cecc7f300ea1f2d1af603a1265142cfeb104f1f0`. It provided the initial event and supervision design. Do not confuse it with the active app or edit it as a substitute for changing the app.
+- [`Daaaaave/chatgpt-phone-calls`](https://github.com/Daaaaave/chatgpt-phone-calls) provided the initial event and supervision design. The reference was reviewed at commit `cecc7f300ea1f2d1af603a1265142cfeb104f1f0`.
 - `.tools/`: workspace-local development tools, including a portable Node.js runtime. These are not application source.
 
-Read `zadarma-call-desk/README.md` for setup and behavior, `VERIFICATION.md` for recorded checks and their limits, and `package.json` for current commands and packaging configuration.
+Read [README.md](README.md) for setup and architecture, [VERIFICATION.md](zadarma-call-desk/VERIFICATION.md) for recorded checks and their limits, and [package.json](zadarma-call-desk/package.json) for current commands and packaging configuration.
 
 ## Architecture
 

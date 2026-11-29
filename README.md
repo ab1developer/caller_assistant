@@ -4,9 +4,9 @@ A Windows desktop assistant that makes outbound phone calls through your SIP acc
 
 ## Open the updated app
 
-Run `release/win-unpacked/Call Desk.exe` or install `release/Call Desk Setup 1.3.0.exe`. The installer includes its Python, SIP, speech recognition and starter voices.
+After building, run `zadarma-call-desk/release/win-unpacked/Call Desk.exe` or install `zadarma-call-desk/release/Call Desk Setup 1.3.0.exe`. The installer includes Python, SIP, speech recognition, and starter voices.
 
-Ollama is a separate prerequisite and must stay running. This computer already has `llama3.1:latest`, which is the default. The app lists installed local language models and excludes Ollama cloud models. You can choose another installed model in Settings.
+Install Ollama separately and keep it running. The default model is `llama3.1:latest`. You can pull it with `ollama pull llama3.1:latest` or choose another installed local model in Settings.
 
 The upgrade reuses your existing Windows profile, including your encrypted account settings and call history. An upgrade fills in the server and STUN settings that earlier releases used implicitly. **Disconnect account** clears saved credentials and resets preferences.
 
@@ -57,6 +57,59 @@ An external AI client should check status first, place calls only to destination
 
 This does not install a ChatGPT Web connector. Also, local speech inside Call Desk does not make an external AI client's own processing local; choose that client separately if that matters.
 
+## Architecture
+
+The Electron main process runs the Node service that owns call state. The desktop interface and the optional MCP helper use the same authenticated loopback API. Ollama handles planning and dialogue. A separate Python worker handles SIP and the audio path with PJSIP, Whisper, and Piper.
+
+```mermaid
+flowchart LR
+    subgraph PC["Windows PC"]
+        UI["Electron desktop UI"]
+        Client["Optional AI client"]
+        MCP["MCP helper"]
+        Relay["Node service<br/>planning and call control"]
+        Ollama["Ollama<br/>local language model"]
+        Worker["Python worker<br/>PJSIP, Whisper, Piper"]
+        Gateway["SIP TLS gateway"]
+        Store[("Windows user profile")]
+
+        UI <-->|"Loopback HTTP"| Relay
+        Client <-->|"MCP over stdio"| MCP
+        MCP <-->|"Loopback HTTP"| Relay
+        Relay <-->|"Local model requests"| Ollama
+        Relay <-->|"JSON over stdin/stdout"| Worker
+        Relay <-->|"Settings, journal, archives"| Store
+        Worker <-->|"Loopback SIP over TCP"| Gateway
+    end
+
+    Gateway <-->|"SIP over verified TLS"| Provider["SIP provider"]
+    Worker <-->|"SRTP to negotiated media endpoint"| Provider
+    Provider <-->|"Telephone network"| Recipient["Recipient"]
+```
+
+### Call lifecycle
+
+1. **Plan and authorize.** The desktop sends the task to `POST /api/plan`. The planner asks Ollama for the destination and brief, then checks that the user actually supplied the number. The user reviews that plan before dialing. An MCP client supplies its own authorized destination and brief through `start_call`.
+2. **Record the request and connect.** The service checks the E.164 destination and permitted prefixes. It writes the request UUID and recovery state before starting the worker, so repeating the UUID returns the existing call. The worker registers with the SIP provider through the TLS gateway.
+3. **Listen, respond, and steer.** Whisper transcribes a recipient's turn. Ollama uses that text and the authorized brief to decide what to say. Piper synthesizes the reply, and PJSIP sends it over the encrypted media path. The desktop and MCP client can follow new events from the last cursor, add instructions, and answer a `decision_requested` event when the assistant needs the owner's input.
+4. **Finish and recover.** The service saves the final outcome and flushes the archive if enabled. When an answered call disconnects locally without carrier confirmation, the app records `unconfirmed` and keeps a recovery notice so the owner can verify the call before dialing again.
+
+### Source map
+
+Paths in this table are relative to the [application directory](zadarma-call-desk/).
+
+| Component | Responsibility |
+| --- | --- |
+| [`desktop/`](zadarma-call-desk/desktop/) and [`ui/`](zadarma-call-desk/ui/) | Electron startup, Windows encryption, and the screens for planning, monitoring, settings, and history. The preload bridge gives the renderer its local API connection. |
+| [`src/service.mjs`](zadarma-call-desk/src/service.mjs), [`src/planner.mjs`](zadarma-call-desk/src/planner.mjs), and [`src/mcp.mjs`](zadarma-call-desk/src/mcp.mjs) | The shared API, plan validation, durable request IDs, and MCP tools. |
+| [`src/local-call.mjs`](zadarma-call-desk/src/local-call.mjs), [`src/live.mjs`](zadarma-call-desk/src/live.mjs), and [`src/ollama.mjs`](zadarma-call-desk/src/ollama.mjs) | Worker lifecycle, event cursors, local dialogue, and owner handoffs. |
+| [`native/engine.py`](zadarma-call-desk/native/engine.py) and [`src/sip-tunnel.mjs`](zadarma-call-desk/src/sip-tunnel.mjs) | Speech and SIP media, plus the verified TLS signaling hop. The gateway preserves Digest request URIs and established dialog routes for messages such as ACK and BYE. |
+| [`src/store.mjs`](zadarma-call-desk/src/store.mjs) and [`src/archive.mjs`](zadarma-call-desk/src/archive.mjs) | Encrypted user settings and conversation archives, with a separate journal for call metadata and recovery. |
+
+### Upstream design
+
+Call Desk adapts the relay, live event stream, and owner-steering design from [Daaaaave/chatgpt-phone-calls](https://github.com/Daaaaave/chatgpt-phone-calls), originally reviewed at commit `cecc7f300ea1f2d1af603a1265142cfeb104f1f0`. The upstream project runs a relay that uses GPT-Live for voice. Call Desk runs the relay inside the Windows app and implements the phone transport and voice pipeline locally. See the [upstream setup guide](https://github.com/Daaaaave/chatgpt-phone-calls/blob/main/SETUP.md) and the [MIT attribution](zadarma-call-desk/THIRD_PARTY_LICENSE.txt).
+
 ## Privacy and recovery
 
 - Call planning, dialogue reasoning, recognition and synthesis run locally. Ollama connections are restricted to loopback, and cloud models are excluded.
@@ -73,13 +126,14 @@ This does not install a ChatGPT Web connector. Also, local speech inside Call De
 
 ## Verification
 
-See `VERIFICATION.md` for checks and limits. Local tests do not prove that your personal SIP credentials, caller ID, provider permissions or real carrier audio will work. Those still require one explicitly authorized live test call after setup.
+See [VERIFICATION.md](zadarma-call-desk/VERIFICATION.md) for checks and limits. Local tests do not prove that your personal SIP credentials, caller ID, provider permissions or real carrier audio will work. Those still require one explicitly authorized live test call after setup.
 
 ## Development
 
-Node.js 24+ is required for development. Runtime and models used by this checkout are in `native/`; the installer bundles them as resources. Python dependency versions are pinned in `native/requirements-lock.txt`, and component notices are in `native/LICENSES.md`.
+Development requires Node.js 24 or later. The build expects the portable Python runtime in `zadarma-call-desk/native/runtime/` and the speech models in `zadarma-call-desk/native/models/`. A fresh clone needs those resources before running the native tests or building the installer. See the [pinned Python dependencies](zadarma-call-desk/native/requirements-lock.txt) and [component notices](zadarma-call-desk/native/LICENSES.md).
 
 ```powershell
+Set-Location .\zadarma-call-desk
 npm ci
 npx install-electron
 npm test
@@ -100,19 +154,8 @@ node test/native_gateway.mjs
 
 The media test makes a SIP/SRTP call between loopback endpoints, sends Piper speech, and transcribes the received audio. The gateway test uses a fake local carrier to verify Digest registration and dialog routing. It can use real TLS when given a PEM certificate for `edge.example.test` and its private key as arguments. Both tests run locally.
 
-## Architecture and sources
+## Component references
 
-```text
-Windows desktop interface / optional MCP client
-  → authenticated local Node service
-      → Ollama local language model → plan and dialogue
-      → native Python worker
-          → Whisper base/small: incoming speech to text
-          → Piper selected voice: replies to speech
-          → PJSIP: SIP signaling and mandatory SRTP audio
-      → local TLS gateway → configured SIP provider → telephone recipient
-```
-
-The shared event/transcript and supervision code is adapted from [Daaaaave/chatgpt-phone-calls](https://github.com/Daaaaave/chatgpt-phone-calls), commit `cecc7f300ea1f2d1af603a1265142cfeb104f1f0`, under MIT. See `THIRD_PARTY_LICENSE.txt`. The local engine replaces that project's OpenAI Live call transport; no OpenAI service is used by the local edition.
-
-References: [Ollama API](https://docs.ollama.com/api/chat), [PJSIP accounts](https://docs.pjsip.org/en/latest/pjsua2/using/account.html), [PJSIP media](https://docs.pjsip.org/en/latest/pjsua2/using/media_audio.html), [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [Piper](https://github.com/OHF-Voice/piper1-gpl).
+- [Ollama API](https://docs.ollama.com/api/chat)
+- [PJSIP accounts](https://docs.pjsip.org/en/latest/pjsua2/using/account.html) and [PJSIP media](https://docs.pjsip.org/en/latest/pjsua2/using/media_audio.html)
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Piper](https://github.com/OHF-Voice/piper1-gpl)
