@@ -19,3 +19,131 @@ select{font:inherit;display:block;width:100%;margin-top:9px;background:#101722;b
 .sip-advanced label:first-of-type {
   margin-top: 16px;
 }
+
+.delete-prompt {
+  margin-top: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.live-language {
+  display: block;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.template-picker {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding-bottom: 12px;
+}
+
+.template-picker select {
+  margin: 0;
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.template-picker button,
+.template-remove {
+  white-space: nowrap;
+}
+
+.prompt-settings {
+  grid-column: 1 / -1;
+}
+
+.prompt-fields,
+.template-editor-row {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.prompt-fields label,
+.template-editor-row label {
+  margin-bottom: 8px;
+}
+
+.plan-preview {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.plan-preview summary {
+  cursor: pointer;
+}
+
+.plan-preview label {
+  margin-top: 16px;
+}
+
+#plan-preview-result {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.template-editor-row {
+  grid-template-columns: minmax(120px, 1fr) minmax(180px, 2.5fr) auto;
+  align-items: start;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+
+.template-remove {
+  margin-top: 26px;
+}
+
+.decision button {
+  margin-top: 10px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+
+.voicemail-request {
+  color: #cbd7e6;
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.voicemail-request summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.voicemail-request label {
+  margin: 9px 0 0;
+}
+
+.voicemail-request textarea {
+  display: block;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid #3c4859;
+  border-radius: 7px;
+}
+
+.message .message-voicemail {
+  margin-top: 8px;
+  color: #b7d6cc;
+}
+
+.plan footer {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .prompt-fields,
+  .template-editor-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .template-remove {
+    margin-top: 0;
+    justify-self: start;
+  }
+}

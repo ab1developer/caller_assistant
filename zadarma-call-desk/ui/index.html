@@ -22,18 +22,37 @@
         <div id="setup-banner" class="setup-banner hidden"><div><strong>Set up your SIP account to make calls</strong><p>Choose an installed Ollama model and add your SIP details in Settings.</p></div><button class="secondary" id="open-settings">Open settings</button></div>
         <div id="messages" class="messages" aria-live="polite">
           <div id="welcome" class="welcome"><div class="welcome-icon">⌁</div><span class="eyebrow">A LITTLE HELP, ON THE LINE</span><h2>What can I call<br>about for you?</h2><p>Describe the task and include a phone number.<br>I’ll prepare the call for you to review.</p>
-            <div class="suggestions"><button data-prompt="Call [international phone number] and ask about their opening hours this weekend."><span>◷</span><strong>Ask a quick question</strong><small>Opening hours, availability, details</small></button><button data-prompt="Call [international phone number] and ask for an appointment on Monday. Check with me before agreeing to a different day."><span>▦</span><strong>Arrange an appointment</strong><small>With your preferences and limits</small></button></div>
             <button id="demo" class="demo-link">Try a simulated call · no accounts needed</button>
           </div>
         </div>
-        <form id="chat-form" class="composer"><label class="sr-only" for="prompt">Message your calling assistant</label><textarea id="prompt" rows="2" maxlength="4000" placeholder="Call +1… and ask about…"></textarea><div class="composer-footer"><span id="composer-hint">You review the destination before a real call.</span><button class="primary" id="send" type="submit">Send</button></div></form>
+        <form id="chat-form" class="composer">
+          <div id="template-picker" class="template-picker">
+            <label class="sr-only" for="request-template">Saved request templates</label>
+            <select id="request-template"><option value="">Use a saved template</option></select>
+            <button id="manage-templates" class="secondary" type="button">Manage templates</button>
+          </div>
+          <label class="sr-only" for="prompt">Message your calling assistant</label>
+          <textarea id="prompt" rows="2" maxlength="4000" placeholder="Call +1… and ask about…"></textarea>
+          <details id="voicemail-request" class="voicemail-request">
+            <summary>Add voicemail to request</summary>
+            <label for="voicemail-text">Message to leave if the mailbox answers
+              <textarea id="voicemail-text" rows="2" maxlength="400" placeholder="Enter the exact words to leave."></textarea>
+            </label>
+          </details>
+          <div class="composer-footer"><span id="composer-hint">You review the destination before a real call.</span><button class="primary" id="send" type="submit">Send</button></div>
+        </form>
         <p class="privacy-note">AI and speech run on this PC. Your SIP provider handles the phone connection.</p>
       </div>
       <aside class="call-panel">
         <div class="panel-heading"><span class="eyebrow">ON THE LINE</span><span id="call-state" class="pill">No active call</span></div>
         <div class="call-identity"><div class="phone-symbol">☎</div><h2 id="call-title">Ready when you are</h2><p id="call-number">Your call will appear here.</p><small id="call-duration"></small></div>
-        <div id="call-actions" class="hidden"><div class="control-row"><button class="secondary" id="toggle-keypad">Keypad</button><button id="hangup" class="danger">End call</button></div><div id="keypad" class="keypad hidden" aria-label="Telephone keypad"></div></div>
-        <div id="decision" class="decision hidden"><strong>Your input is needed</strong><p>Read the recent transcript, then send your answer below.</p></div>
+        <div id="call-actions" class="hidden"><div class="control-row"><button class="secondary" id="toggle-keypad">Keypad</button><button id="hangup" class="danger">End call</button></div><div id="keypad" class="keypad hidden" aria-label="Telephone keypad"></div>
+        <label id="live-language-label" class="live-language hidden">Call language<select id="live-language"></select></label></div>
+        <div id="decision" class="decision hidden">
+          <strong>Your input is needed</strong>
+          <p>Send an instruction to guide the assistant, or use the button to speak the exact text in the message box.</p>
+          <button type="button" id="relay-answer" class="secondary">Speak exact words</button>
+        </div>
         <div class="transcript-heading"><h3>Live transcript</h3><span id="transcript-badge">PRIVATE SESSION</span></div>
         <div id="transcript" class="transcript"><div class="transcript-empty">Follow both sides of the conversation here, and step in whenever you need to.</div></div>
         <div class="panel-bottom"><span>✦</span><p>The AI introduces itself as your assistant and checks with you before decisions outside your brief.</p></div>
@@ -74,7 +93,8 @@
           <label>Maximum call length (minutes)<input id="maxMinutes" name="maxMinutes" type="number" min="1" max="30" value="5"><small>Call Desk requests hangup at this limit.</small></label>
         </article>
         <article class="settings-card"><div class="settings-card-title"><span class="step-icon">♫</span><div><h3>Language and voice</h3><p>Speech recognition and synthesis</p></div></div>
-          <label>Call language<select id="speechLanguage" name="speechLanguage"></select></label>
+          <label>Preferred call language<select id="speechLanguage" name="speechLanguage"></select></label>
+          <label class="check-label"><input type="checkbox" id="detectCallLanguage" name="detectCallLanguage"> Detect the recipient’s language during calls</label>
           <label>Piper voice<select id="voiceId" name="voiceId"></select></label>
           <label id="speaker-label" class="hidden">Speaker<select id="voiceSpeaker" name="voiceSpeaker"><option value="0">0</option></select></label>
           <p id="voice-info" class="field-note"></p><button id="install-voice" type="button" class="secondary">Download voice</button><p id="voice-download" class="field-note" role="status"></p>
@@ -82,10 +102,30 @@
           <button id="preview-voice" type="button" class="secondary">Preview voice</button><audio id="voice-preview-audio" controls class="hidden"></audio>
           <p class="field-note">Each download includes the voice and its model card. Installed voices run locally.</p>
         </article>
-        <article class="settings-card"><div class="settings-card-title"><span class="step-icon">✎</span><div><h3>System prompt</h3><p>Set the local model’s style and behavior</p></div></div>
-          <label class="check-label"><input type="checkbox" id="useSystemPrompt" name="useSystemPrompt"> Use a custom system prompt</label>
-          <label>Model instructions<textarea id="systemPrompt" name="systemPrompt" rows="9" maxlength="8000" placeholder="Keep replies brief, introduce yourself as my assistant, and ask me before accepting any terms."></textarea></label>
-          <p class="field-note">Applies to call planning and dialogue. The app still validates numbers, confirms calls, and asks you to make decisions outside the brief. Up to 8,000 characters.</p>
+        <article class="settings-card prompt-settings"><div class="settings-card-title"><span class="step-icon">✎</span><div><h3>Advanced prompt settings</h3><p>Set separate preferences for planning and live calls</p></div></div>
+          <label class="check-label"><input type="checkbox" id="useSystemPrompt" name="useSystemPrompt"> Apply custom preferences</label>
+          <div class="prompt-fields">
+            <div>
+              <label>Call planning preferences<textarea id="planningPrompt" name="planningPrompt" rows="5" maxlength="8000" placeholder="Keep the brief under three sentences and put my scheduling constraints first."></textarea></label>
+              <button type="button" class="secondary" data-reset-prompt="planningPrompt" aria-label="Reset call planning preferences to default">Reset to default</button>
+            </div>
+            <div>
+              <label>Live call preferences<textarea id="livePrompt" name="livePrompt" rows="5" maxlength="8000" placeholder="Ask one question at a time and repeat important dates and times."></textarea></label>
+              <button type="button" class="secondary" data-reset-prompt="livePrompt" aria-label="Reset live call preferences to default">Reset to default</button>
+            </div>
+          </div>
+          <p class="field-note">Blank fields use the built-in defaults. Save settings to apply changes to future calls.</p>
+          <details class="plan-preview">
+            <summary>Preview call plan</summary>
+            <label>Sample request<textarea id="plan-preview-request" rows="3" maxlength="4000" placeholder="Call +12025550123 and ask when the office opens."></textarea></label>
+            <button type="button" id="preview-plan" class="secondary">Preview call plan</button>
+            <p class="field-note">Uses your saved local model and the planning preferences above. No call is placed.</p>
+            <div id="plan-preview-result" role="status" aria-live="polite"></div>
+          </details>
+        </article>
+        <article class="settings-card prompt-settings" id="template-settings"><div class="settings-card-title"><span class="step-icon">≡</span><div><h3>Saved request templates</h3><p>Choose a template in the Assistant to fill the message box.</p></div></div>
+          <div id="template-editor" class="template-editor"></div>
+          <button type="button" id="add-template" class="secondary">Add template</button>
         </article>
         <article class="settings-card"><div class="settings-card-title"><span class="step-icon">◷</span><div><h3>Call archiving</h3><p>Saved on this PC</p></div></div>
           <label class="check-label"><input type="checkbox" id="archiveEnabled" name="archiveEnabled"> Save transcripts for new calls</label>

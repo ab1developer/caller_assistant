@@ -83,20 +83,24 @@ class AudioPort(pj.AudioMediaPort):
             self.speech_id = None
 
 class Speech:
-    def __init__(self, voice_path=None, language='en', speaker=0):
+    def __init__(self, voice_path=None, language='en', speaker=0, detect_language=False):
         from faster_whisper import WhisperModel
-        from piper import PiperVoice
-        from piper import SynthesisConfig
-        self.voice = PiperVoice.load(str(voice_path or ROOT / 'models/en_US-joe-medium.onnx'))
-        self.language = language
-        self.syn_config = SynthesisConfig(speaker_id=speaker)
-        # Exercise the selected phonemizer before any SIP registration or dial.
-        sample = 'Здравствуйте.' if language == 'ru' else 'Hello.'
-        for _ in self.voice.synthesize(sample, self.syn_config):
-            pass
-        model = 'whisper-base' if language == 'en' else 'whisper-small'
+        self.set_voice(voice_path or ROOT / 'models/en_US-joe-medium.onnx', language, speaker)
+        self.detect_language = detect_language
+        model = 'whisper-base' if language == 'en' and not detect_language else 'whisper-small'
         self.recognizer = WhisperModel(str(ROOT / ('models/' + model)), device='cpu',
                                      compute_type='int8', cpu_threads=4, local_files_only=True)
+
+    def set_voice(self, voice_path, language, speaker):
+        from piper import PiperVoice
+        from piper import SynthesisConfig
+        voice = PiperVoice.load(str(voice_path))
+        syn_config = SynthesisConfig(speaker_id=speaker)
+        # Exercise the selected phonemizer before any SIP registration or dial.
+        sample = 'Здравствуйте.' if language == 'ru' else 'Hello.'
+        for _ in voice.synthesize(sample, syn_config):
+            pass
+        self.voice, self.syn_config, self.language = voice, syn_config, language
 
     def synthesize(self, text):
         pcm = b''.join(chunk.audio_int16_bytes for chunk in self.voice.synthesize(text, self.syn_config))
@@ -104,14 +108,47 @@ class Speech:
         return result
 
     def recognize(self, pcm):
+        return self.transcribe(pcm)[0]
+
+    def transcribe(self, pcm):
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
-        segments, _ = self.recognizer.transcribe(audio, language=self.language, beam_size=1 if self.language == 'en' else 5,
+        language = None if self.detect_language else self.language
+        segments, info = self.recognizer.transcribe(audio, language=language, beam_size=1 if language == 'en' else 5,
                     vad_filter=True, condition_on_previous_text=False, no_speech_threshold=0.65)
-        return ' '.join(s.text.strip() for s in segments if s.no_speech_prob < 0.7).strip()
+        text = ' '.join(s.text.strip() for s in segments if s.no_speech_prob < 0.7).strip()
+        return text, info.language, info.language_probability
+
+class MailboxTone:
+    """Report a short, steady single-frequency tone after it stops."""
+    def __init__(self):
+        self.window = np.hanning(320)
+        self.frames = 0
+        self.previous = None
+
+    def reset(self):
+        self.frames = 0
+        self.previous = None
+
+    def feed(self, pcm):
+        if len(pcm) != 640:
+            self.reset()
+            return False
+        samples = np.frombuffer(pcm, dtype=np.int16)
+        if audioop.rms(pcm, 2) > 500:
+            spectrum = np.abs(np.fft.rfft(samples * self.window)) ** 2
+            peak = int(np.argmax(spectrum))
+            if 13 <= peak <= 36 and spectrum[peak-1:peak+2].sum() > spectrum.sum() * 0.92:
+                self.frames = self.frames + 1 if self.previous is not None and abs(peak - self.previous) <= 1 else 1
+                self.previous = peak
+                return False
+        detected = 6 <= self.frames <= 40
+        self.reset()
+        return detected
 
 class VoiceDetector:
-    def __init__(self, deliver):
+    def __init__(self, deliver, started):
         self.deliver = deliver
+        self.started = started
         self.buffer = bytearray()
         self.pre = collections.deque(maxlen=8)
         self.silent = 0
@@ -128,6 +165,7 @@ class VoiceDetector:
         if voiced:
             if not self.buffer:
                 self.buffer.extend(b''.join(self.pre))
+                self.started()
             self.voiced += duration
             self.silent = 0
         elif self.buffer:
@@ -137,7 +175,7 @@ class VoiceDetector:
             self.buffer.extend(pcm)
         if self.buffer and (self.silent >= 0.7 or len(self.buffer) >= RATE * 2 * 18):
             if self.voiced >= 0.25:
-                self.deliver(bytes(self.buffer))
+                self.deliver(bytes(self.buffer), len(self.buffer) >= RATE * 2 * 18)
             self.reset()
 
 class ManagedCall(pj.Call):
@@ -157,7 +195,7 @@ class ManagedCall(pj.Call):
         elif info.state == pj.PJSIP_INV_STATE_DISCONNECTED:
             self.engine.ended = True
             code = info.lastStatusCode
-            self.engine.final_event = ('ended' if self.engine.answered or code in (486, 487, 603) else 'failed', f'SIP call finished with status {code}.')
+            self.engine.final_event = ('ended' if self.engine.answered or code in (486, 487, 603) else 'failed', f'SIP call finished with status {code}.', code)
 
     def onCallMediaState(self, _):
         info = self.getInfo()
@@ -200,7 +238,8 @@ class Engine:
         self.registered = self.answered = self.attempted = self.ended = False
         self.registration_error = None
         self.stopping = False
-        self.detector = VoiceDetector(self.queue_recognition)
+        self.detector = VoiceDetector(self.queue_recognition, lambda: self.events.put('speech_activity'))
+        self.mailbox_tone = MailboxTone()
         self.ep = None; self.account = None; self.call = None
         self.record_audio_enabled = False; self.recording_port = None
         self.recording_frames = queue.Queue(maxsize=250)
@@ -224,13 +263,16 @@ class Engine:
     def receive_audio(self, pcm):
         # Turn-taking avoids feeding a provider's echo of the AI voice back into
         # recognition. Audio is always received, but ignored during playback.
-        if self.port and (self.port.outgoing or time.monotonic() < self.port.suppress_until):
+        if not self.answered or (self.port and (self.port.outgoing or time.monotonic() < self.port.suppress_until)):
             self.detector.reset()
+            self.mailbox_tone.reset()
             return
+        if self.mailbox_tone.feed(pcm):
+            self.events.put('mailbox_tone')
         self.detector.feed(pcm)
 
-    def queue_recognition(self, pcm):
-        try: self.speech_jobs.put_nowait(('recognize', pcm, None))
+    def queue_recognition(self, pcm, partial):
+        try: self.speech_jobs.put_nowait(('recognize', pcm, partial))
         except queue.Full: emit('warning', reason='Speech processing is busy. Please speak in short turns.')
 
     def speech_worker(self):
@@ -239,19 +281,27 @@ class Engine:
             except queue.Empty: continue
             try:
                 if kind == 'recognize':
-                    text = self.speech.recognize(value)
-                    if text and not self.stopping: emit('transcript', speaker='recipient', text=text)
+                    text, language, probability = self.speech.transcribe(value)
+                    if not self.stopping:
+                        emit('transcript', speaker='recipient', text=text, language=language,
+                             languageConfidence=probability, partial=command_id)
+                elif kind == 'language':
+                    self.speech.set_voice(value['voicePath'], value['language'], value['speaker'])
+                    if value.get('fixed'): self.speech.detect_language = False
+                    emit('language_changed', commandId=command_id)
                 else:
                     pcm = self.speech.synthesize(value)
                     if self.port and not self.stopping:
                         self.port.play(pcm, command_id)
                         emit('speech_started', commandId=command_id, text=value)
             except Exception:
-                emit('warning', reason='Local speech processing failed. Check the call and end it if audio is unavailable.')
+                if kind == 'language': emit('language_failed', commandId=command_id)
+                else: emit('warning', reason='Local speech processing failed. Check the call and end it if audio is unavailable.')
 
     def start(self, config):
         try:
-            self.speech = Speech(config.get('voicePath'), config.get('speechLanguage', 'en'), config.get('voiceSpeaker', 0))
+            self.speech = Speech(config.get('voicePath'), config.get('speechLanguage', 'en'), config.get('voiceSpeaker', 0),
+                                 config.get('detectCallLanguage', False))
         except Exception:
             raise ValueError('Could not start the call because speech setup failed. Preview the selected voice in Settings.')
         self.record_audio_enabled = bool(config.get('recordAudio'))
@@ -259,7 +309,7 @@ class Engine:
         options = pj.EpConfig()
         options.uaConfig.threadCnt = 0
         options.uaConfig.mainThreadOnly = True
-        options.uaConfig.userAgent = 'Call-Desk/1.3'
+        options.uaConfig.userAgent = 'Call-Desk/1.4'
         if config.get('stunServer'):
             options.uaConfig.stunServer.append(config['stunServer'])
         options.logConfig.level = 0; options.logConfig.consoleLevel = 0
@@ -317,11 +367,12 @@ class Engine:
             time.sleep(0.005)
             if self.port:
                 while not self.port.finished_ids.empty(): emit('speech_finished', commandId=self.port.finished_ids.get_nowait())
+            while not self.events.empty(): emit(self.events.get_nowait())
             while not self.commands.empty(): self.handle(self.commands.get_nowait())
             self.flush_recording()
         self.flush_recording(force=True)
         if self.final_event:
-            emit(self.final_event[0], reason=self.final_event[1])
+            emit(self.final_event[0], reason=self.final_event[1], sipCode=self.final_event[2])
         # Allow the final BYE transaction to finish before closing the local hop.
         deadline = time.monotonic() + 1.5
         while time.monotonic() < deadline:
@@ -342,8 +393,14 @@ class Engine:
         elif kind == 'dtmf' and self.answered:
             digit = command.get('digit', '')
             if digit in '0123456789*#ABCD' and len(digit) == 1:
-                self.call.dialDtmf(digit)
-                emit('dtmf_sent', commandId=command.get('commandId'))
+                try:
+                    self.call.dialDtmf(digit)
+                    emit('dtmf_sent', commandId=command.get('commandId'))
+                except Exception:
+                    emit('dtmf_failed', commandId=command.get('commandId'))
+        elif kind == 'language' and self.answered:
+            try: self.speech_jobs.put_nowait(('language', command, command.get('commandId')))
+            except queue.Full: emit('language_failed', commandId=command.get('commandId'))
 
     def close(self):
         self.stopping = True

@@ -5,7 +5,7 @@ import { callerSetting } from './settings.mjs';
 const liveUrl = 'https://api.openai.com/v1/live/sessions';
 const terminalStates = new Set(['ended', 'failed', 'unconfirmed']);
 const maxEvents = 1500;
-const importantEvents = new Set(['decision_requested', 'possible_missed_handoff', 'error', 'time_limit', 'call_finished']);
+const importantEvents = new Set(['decision_requested', 'decision_cleared', 'possible_missed_handoff', 'error', 'time_limit', 'call_finished']);
 const requestPromise = /\b(?:i'll|i will|let me|i'm going to)\s+(?:(?:just|quickly)\s+)?(?:ask|check with|confirm with|verify with)\s+(?!(?:you|a|another|one|this|what|whether|if|how|for|about|at)\b)[a-z][a-z'-]+\b/i;
 const requiredInput = /\b(?:mandatory|required|(?:can't|cannot) (?:proceed|continue|look (?:it|that) up) without|only if you (?:give|provide|tell))\b/i;
 const lacksInput = /\b(?:i (?:don't|do not) (?:have|know)|i (?:wasn't|was not) given|i (?:can't|cannot) provide)\b/i;

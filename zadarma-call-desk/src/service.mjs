@@ -10,16 +10,16 @@ import { planCall } from './planner.mjs';
 import { VoiceManager } from './voices.mjs';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const terminal = new Set(['ended', 'failed', 'unconfirmed']);
+const terminal = new Set(['ended', 'failed', 'unconfirmed', 'resolved']);
 const ui = fileURLToPath(new URL('../ui/', import.meta.url));
 
-async function readBody(req) {
+async function readBody(req, limit = 65536) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Expected JSON.');
   let length = 0;
   const chunks = [];
   for await (const chunk of req) {
     length += chunk.length;
-    if (length > 65536) throw new Error('Request is too large.');
+    if (length > limit) throw new Error('Request is too large.');
     chunks.push(chunk);
   }
   const result = JSON.parse(Buffer.concat(chunks).toString());
@@ -36,11 +36,14 @@ export function createService(store, { fetcher = fetch, Call = LocalCall, onActi
   let planning = false;
   const plans = new Map();
   const outcomeWrites = new Set();
+  const deletingArchives = new Set();
   const voices = new VoiceManager(nativeRoot, store.directory, fetcher);
-  const metadata = () => call ? { id: call.id, state: call.state, cursor: call.cursor, demo: call.demo, number: call.number, title: call.title } : null;
+  const history = () => store.journal.calls.filter(entry => !entry.deleted);
+  const metadata = () => call ? { id: call.id, state: call.state, cursor: call.cursor, demo: call.demo, number: call.number,
+    title: call.title, disposition: call.disposition, language: call.language } : null;
   const status = () => ({ settings: publicSettings(store.settings), missing: missingSettings(store.settings),
     configured: missingSettings(store.settings).length === 0, current: metadata(), recovery: store.journal.unresolved,
-    history: store.journal.calls.slice(-50).reverse(), voiceModel: 'Local Whisper + Piper', aiProvider: 'local' });
+    history: history().slice(-50).reverse(), voiceModel: 'Local Whisper + Piper', aiProvider: 'local' });
 
   async function saveOutcome(entry, archive) {
     const item = store.journal.calls.find(c => c.id === entry.id);
@@ -60,7 +63,7 @@ export function createService(store, { fetcher = fetch, Call = LocalCall, onActi
     if (!uuid.test(body.requestId ?? '')) throw new Error('A valid unique request ID is required.');
     const previous = store.journal.calls.find(c => c.id === body.requestId);
     if (previous) {
-      if (call?.id === previous.id) { await starting; return { ...call.snapshot(), demo: call.demo }; }
+      if (!previous.deleting && !previous.deleted && call?.id === previous.id) { await starting; return { ...call.snapshot(), demo: call.demo }; }
       return { ...previous, previousRequest: true, message: 'This request was already submitted. It will not be dialed again.' };
     }
     if (call?.active || starting) throw new Error('A call is already running.');
@@ -78,7 +81,7 @@ export function createService(store, { fetcher = fetch, Call = LocalCall, onActi
     let archive;
     const next = body.demo ? new DemoCall({ id: body.requestId, limitMs: 300000 })
       : new Call(config, plan.number, plan.brief, { id: body.requestId, limitMs: store.settings.maxMinutes * 60000, fetch: fetcher, nativeRoot, voices,
-        onAudio: pcm => archive?.audio(pcm) });
+        voicemailMessage: plan.voicemailMessage, onAudio: pcm => archive?.audio(pcm) });
     next.demo = body.demo === true;
     next.number = plan.number;
     next.title = plan.title;
@@ -99,7 +102,8 @@ export function createService(store, { fetcher = fetch, Call = LocalCall, onActi
       }
       if (event.type === 'call_finished') {
         onActivity(false);
-        const saving = saveOutcome({ id: next.id, state: event.state, endedAt: new Date().toISOString(), reason: event.reason }, archive).catch(() => {
+        const saving = saveOutcome({ id: next.id, state: event.state, endedAt: new Date().toISOString(), reason: event.reason,
+          disposition: next.disposition }, archive).catch(() => {
           // Keep the unresolved marker if the outcome could not be persisted.
           store.journal.unresolved = { ...recovery, reason: 'Call state could not be saved. Check your SIP account before continuing.' };
         }).finally(() => outcomeWrites.delete(saving));
@@ -110,7 +114,9 @@ export function createService(store, { fetcher = fetch, Call = LocalCall, onActi
     starting = (async () => {
       if (store.settings.archiveEnabled) archive = await store.archives.start({ ...entry, brief: plan.brief,
         recordAudio: !next.demo && store.settings.recordAudio, model: store.settings.plannerModel,
-        systemPrompt: store.settings.useSystemPrompt ? store.settings.systemPrompt : '' });
+        voicemailMessage: plan.voicemailMessage || undefined,
+        planningPrompt: plan.planningPrompt || '',
+        livePrompt: config?.settings.useSystemPrompt ? config.settings.livePrompt : '' });
       await store.saveJournal();
       if (body.planId) plans.delete(body.planId);
       onActivity(true);
@@ -154,11 +160,14 @@ export function createService(store, { fetcher = fetch, Call = LocalCall, onActi
         const query = (url.searchParams.get('query') ?? '').toLowerCase().slice(0, 200);
         const offset = Number(url.searchParams.get('offset') ?? 0);
         if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid archive page.');
-        const entries = store.journal.calls.filter(c => `${c.title} ${c.number}`.toLowerCase().includes(query)).slice().reverse();
+        const entries = history().filter(c => `${c.title} ${c.number}`.toLowerCase().includes(query)).reverse();
         return json(res, 200, { total: entries.length, items: entries.slice(offset, offset + 50) });
       }
       const archived = url.pathname.match(/^\/api\/archive\/([0-9a-f-]+)(?:\/(audio))?$/i);
       if (req.method === 'GET' && archived) {
+        if (deletingArchives.has(archived[1]) || store.journal.calls.some(entry => entry.id === archived[1] && (entry.deleted || entry.deleting))) {
+          return json(res, 404, { error: 'No archive is available for this call.' });
+        }
         try {
           await store.archives.flush(archived[1]).catch(() => {});
           if (archived[2]) {
@@ -172,7 +181,7 @@ export function createService(store, { fetcher = fetch, Call = LocalCall, onActi
           throw error;
         }
       }
-      const match = url.pathname.match(/^\/api\/calls\/([\da-f-]+)(?:\/(steer|say|dtmf|hangup))?$/);
+      const match = url.pathname.match(/^\/api\/calls\/([\da-f-]+)(?:\/(steer|say|dtmf|hangup|language))?$/);
       if (match) {
         if (!call || match[1] !== call.id) return json(res, 404, { error: 'Call not found. Check call history before repeating a request.' });
         const current = call;
@@ -192,13 +201,36 @@ export function createService(store, { fetcher = fetch, Call = LocalCall, onActi
         }
         if (req.method === 'POST' && match[2]) {
           const body = await readBody(req);
+          if (match[2] === 'language') {
+            if (current.demo || typeof body.language !== 'string' || !/^[a-z]{2,3}$/.test(body.language)) throw new Error('Choose an installed call language.');
+            return json(res, 200, await current.changeLanguage(body.language, true));
+          }
           const result = match[2] === 'hangup' ? await current.hangup() : current.send(match[2], body.text, body.delegationId);
           if (!current.demo && match[2] !== 'hangup') current.record({ type: 'controller_update', action: match[2], text: body.text });
           return json(res, 200, result);
         }
       }
       if (req.method !== 'POST') return json(res, 404, { error: 'Not found.' });
-      const body = await readBody(req);
+      const settingsRequest = url.pathname === '/api/settings' || url.pathname === '/api/plan/preview';
+      const body = await readBody(req, settingsRequest ? 256000 : undefined);
+      if (archived && !archived[2]) {
+        const id = archived[1];
+        const entry = store.journal.calls.find(item => item.id === id);
+        if (!entry) return json(res, 404, { error: 'Call record not found.' });
+        if (entry.deleted) return json(res, 200, { deleted: true });
+        if (body.confirmed !== true) throw new Error('Confirm deletion of this call record.');
+        if (deletingArchives.has(id)) throw new Error('This call record is already being deleted.');
+        deletingArchives.add(id);
+        try {
+          await Promise.allSettled([...outcomeWrites]);
+          if ((call?.id === id && call.active) || store.journal.unresolved?.id === id || !terminal.has(entry.state)) {
+            throw new Error('End the call and resolve any carrier recovery notice before deleting its record.');
+          }
+          await store.deleteCallRecord(entry);
+          if (call?.id === id) call = undefined;
+          return json(res, 200, { deleted: true });
+        } finally { deletingArchives.delete(id); }
+      }
       if (url.pathname === '/api/voices/install') return json(res, 200, voices.install(body.voiceId));
       if (url.pathname === '/api/voices/preview') {
         const selected = validateSettings({ speechLanguage: body.speechLanguage, voiceId: body.voiceId, voiceSpeaker: body.voiceSpeaker }, store.settings);
@@ -220,17 +252,28 @@ export function createService(store, { fetcher = fetch, Call = LocalCall, onActi
       if (url.pathname === '/api/check') {
         return json(res, 200, await localDiagnostics(store.settings, nativeRoot, fetcher, voices));
       }
-      if (url.pathname === '/api/plan') {
+      if (url.pathname === '/api/plan' || url.pathname === '/api/plan/preview') {
         if (planning) throw new Error('The assistant is already preparing a response.');
         planning = true;
         try {
-          const plan = await planCall(body.messages, store.settings, fetcher);
+          const settings = store.settings;
+          if (url.pathname.endsWith('/preview')) {
+            const draft = validateSettings({ planningPrompt: body.planningPrompt, useSystemPrompt: body.useSystemPrompt }, settings);
+            return json(res, 200, await planCall([{ role: 'user', content: body.request }], draft, fetcher));
+          }
+          // A new planning turn supersedes earlier, unplaced calls and their voicemail permission.
+          plans.clear();
+          const plan = await planCall(body.messages, settings, fetcher);
           const planId = randomUUID();
-          for (const [id, entry] of plans) if (Date.now() - entry.created > 900000) plans.delete(id);
-          if (plans.size > 50) plans.delete(plans.keys().next().value);
-          if (plan.ready) plans.set(planId, { ...plan, created: Date.now() });
+          if (plan.ready) plans.set(planId, { ...plan, created: Date.now(),
+            planningPrompt: settings.useSystemPrompt ? settings.planningPrompt : '' });
           return json(res, 200, { ...plan, planId: plan.ready ? planId : null });
         } finally { planning = false; }
+      }
+      if (url.pathname === '/api/plan/discard') {
+        if (!Array.isArray(body.ids) || body.ids.length > 50 || body.ids.some(id => !uuid.test(id))) throw new Error('Invalid call plans.');
+        for (const id of body.ids) plans.delete(id);
+        return json(res, 200, { discarded: true });
       }
       if (url.pathname === '/api/calls') return json(res, 200, await start(body));
       if (url.pathname === '/api/recovery') {

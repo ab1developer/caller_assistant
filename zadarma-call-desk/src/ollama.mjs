@@ -9,7 +9,7 @@ export async function localModels(settings, fetcher = fetch) {
     .map(m => ({ name: m.name, thinking: m.capabilities?.includes('thinking') }));
 }
 
-export async function localChat(settings, messages, schema, { fetcher = fetch, signal, maxTokens = 500 } = {}) {
+export async function localChat(settings, messages, schema, { fetcher = fetch, signal, maxTokens = 500, largerContext = false } = {}) {
   const models = await localModels(settings, fetcher);
   const selected = models.find(m => m.name === settings.plannerModel);
   if (!selected) throw new Error(`The local model ${settings.plannerModel} is not installed. Choose a model in Settings.`);
@@ -18,7 +18,7 @@ export async function localChat(settings, messages, schema, { fetcher = fetch, s
     signal: signal ?? AbortSignal.timeout(180000),
     body: JSON.stringify({ model: settings.plannerModel, messages, format: schema, stream: false,
       ...(selected.thinking ? { think: false } : {}), keep_alive: '30m',
-      options: { temperature: 0.15, num_ctx: settings.useSystemPrompt && settings.systemPrompt ? 16384 : 8192, num_predict: maxTokens } }),
+      options: { temperature: 0.15, num_ctx: largerContext ? 16384 : 8192, num_predict: maxTokens } }),
   });
   if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}. Check that the selected model runs in Ollama.`);
   const data = await response.json();

@@ -1,4 +1,4 @@
-import { mkdir, readFile, appendFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, appendFile, stat, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 const validId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -52,7 +52,11 @@ export class ArchiveStore {
       enqueue(() => appendFile(this.path(header.id, 'audio.enc'), pack(encoded), { mode: 0o600 }));
     };
     session.flush = async () => { await session.pending; if (session.error) throw new Error(session.error); };
-    session.finish = async () => { await session.flush(); session.closed = true; this.sessions.delete(session); };
+    session.finish = async () => {
+      session.closed = true;
+      try { await session.flush(); }
+      finally { this.sessions.delete(session); }
+    };
     this.sessions.add(session);
     session.record({ type: 'archive_header', version: 1, ...header });
     await session.flush(); return session;
@@ -78,6 +82,10 @@ export class ArchiveStore {
       return Buffer.concat([decipher.update(frame.subarray(12, -16)), decipher.final()]);
     });
     return wav(Buffer.concat(pcm));
+  }
+  async remove(id) {
+    if ([...this.sessions].some(session => session.id === id)) throw new Error('Wait for the call archive to finish saving.');
+    await rm(this.path(id, '.'), { recursive: true, force: true });
   }
   async flush(id) { await Promise.all([...this.sessions].filter(session => !id || session.id === id).map(session => session.flush())); }
 }

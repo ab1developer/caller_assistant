@@ -190,6 +190,87 @@ test('planning and API access checks do not create a SIP call', async t => {
   assert.equal((await f.request('/api/check', {})).code, 200);
   assert.equal(FakeCall.starts, before);
 });
+test('a follow-up that revokes voicemail invalidates the earlier call card', async t => {
+  let ready = true;
+  const f = await fixture(t, { fetcher: async url => url.endsWith('/api/tags')
+    ? Response.json({ models: [{ name: defaults.plannerModel, capabilities: ['completion'] }] })
+    : Response.json({ done: true, message: { content: JSON.stringify({
+      ready, reply: ready ? 'Review the call.' : 'What should I ask?', title: 'Opening hours',
+      number: '+14165550123', brief: 'Ask about opening hours.', voicemailMessage: '',
+    }) } }) });
+  const messages = [{ role: 'user', content: 'Call +14165550123. If you reach voicemail, leave this message: “Please call me back.”' }];
+  const planned = await f.request('/api/plan', { messages });
+  assert.equal(planned.body.voicemailMessage, 'Please call me back.');
+  ready = false;
+  messages.push({ role: 'user', content: 'Do not leave a voicemail.' });
+  assert.equal((await f.request('/api/plan', { messages })).body.planId, null);
+  const before = FakeCall.starts;
+  const stale = await f.request('/api/calls', { planId: planned.body.planId, requestId: randomUUID(), confirmed: true });
+  assert.match(stale.body.error, /plan expired/i);
+  assert.equal(FakeCall.starts, before);
+});
+test('an explicit voicemail field stays tied to the destination and reaches only the confirmed call', async t => {
+  const number = '+14165550123';
+  const voicemail = 'Hello. Please call +14165550124 back about Thursday.';
+  let chosenNumber = number;
+  let sentToWorker;
+  const f = await fixture(t, {
+    Call: class extends FakeCall {
+      constructor(config, destination, brief, options) {
+        super(config, destination, brief, options);
+        sentToWorker = { destination, voicemail: options.voicemailMessage };
+      }
+    },
+    fetcher: async (url, options) => {
+      if (url.endsWith('/api/tags')) return Response.json({ models: [{ name: defaults.plannerModel, capabilities: ['completion'] }] });
+      assert.ok(!options.body.includes(voicemail));
+      return Response.json({ done: true, message: { content: JSON.stringify({
+        ready: true, reply: 'Review the call.', title: 'Opening hours', number: chosenNumber,
+        brief: 'Ask about opening hours.', voicemailMessage: 'This model-generated draft must not be used.',
+      }) } });
+    },
+  });
+  const prompt = { role: 'user', content: `Call ${number} to ask about opening hours.` };
+  const messages = [prompt, { role: 'user', content: 'If you reach voicemail, leave the message below.', voicemail }];
+  const prepared = await f.request('/api/plan', { messages });
+  assert.equal(prepared.code, 200);
+  assert.equal(prepared.body.voicemailMessage, voicemail);
+  const confirm = { planId: prepared.body.planId, requestId: randomUUID() };
+  assert.equal((await f.request('/api/calls', confirm)).code, 400);
+  assert.equal(sentToWorker, undefined);
+  assert.equal((await f.request('/api/calls', { ...confirm, confirmed: true })).code, 200);
+  assert.deepEqual(sentToWorker, { destination: number, voicemail });
+  assert.equal((await f.store.archives.read(confirm.requestId)).voicemailMessage, voicemail);
+  chosenNumber = '+14165550124';
+  const mismatch = await f.request('/api/plan', { messages });
+  assert.equal(mismatch.code, 400);
+  assert.match(mismatch.body.error, /cannot invent or change the number/);
+});
+test('a plan preview uses draft preferences without saving them or replacing the reviewed call', async t => {
+  const prompts = [];
+  const number = '+14165550123';
+  const f = await fixture(t, { fetcher: async (url, options) => {
+    if (url.endsWith('/api/tags')) return Response.json({ models: [{ name: defaults.plannerModel, capabilities: ['completion'] }] });
+    prompts.push(JSON.parse(options.body).messages[0].content);
+    return Response.json({ done: true, message: { content: JSON.stringify({
+      ready: true, reply: 'Review the call.', title: 'Hours', number, brief: 'Ask about hours.', voicemailMessage: 'Please call back.',
+    }) } });
+  } });
+  const request = `Call ${number} and ask about opening hours.`;
+  const { body: approved } = await f.request('/api/plan', { messages: [{ role: 'user', content: request }] });
+  const before = FakeCall.starts;
+  const preview = await f.request('/api/plan/preview', { request, planningPrompt: 'Please plan briefly.', useSystemPrompt: true });
+  assert.equal(preview.code, 200);
+  assert.equal(preview.body.ready, true);
+  assert.equal(preview.body.planId, undefined);
+  assert.equal(preview.body.voicemailMessage, '');
+  assert.match(prompts.at(-1), /Please plan briefly/);
+  assert.equal(f.store.settings.planningPrompt, '');
+  assert.equal(FakeCall.starts, before);
+  const call = await f.request('/api/calls', { planId: approved.planId, requestId: randomUUID(), confirmed: true });
+  assert.equal(call.code, 200);
+  assert.equal(FakeCall.starts, before + 1);
+});
 test('disconnect requires confirmation and removes saved credentials', async t => {
   const f = await fixture(t);
   assert.equal((await f.request('/api/disconnect', {})).code, 400);

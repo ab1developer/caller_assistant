@@ -12,10 +12,12 @@ app.whenReady().then(async () => {
   const { Store } = await import(pathToFileURL(path.join(root, 'src/store.mjs')).href);
   const { defaults } = await import(pathToFileURL(path.join(root, 'src/config.mjs')).href);
   const store = await new Store(profile, { encrypt: text => safeStorage.encryptString(text), decrypt: data => safeStorage.decryptString(data) }).init();
-  await store.saveSettings({ ...defaults, speechLanguage: 'ru', voiceId: 'ru_RU-denis-medium', useSystemPrompt: true, systemPrompt: 'Говори кратко и вежливо. Уточняй детали, не выдумывай факты.' });
+  await store.saveSettings({ ...defaults, speechLanguage: 'ru', voiceId: 'ru_RU-denis-medium',
+    planningPrompt: 'Уточняй детали, не выдумывай факты.', livePrompt: 'Говори кратко и вежливо.' });
   const id = randomUUID(), now = Date.now();
   const entry = { id, title: 'Локальная проверка архива', number: 'Демонстрация', demo: true, state: 'ended', archived: true, hasAudio: true, language: 'ru', voiceId: 'ru_RU-denis-medium', startedAt: new Date(now).toISOString() };
-  const archive = await store.archives.start({ ...entry, brief: 'Проверить сохранение и воспроизведение разговора.', recordAudio: true, systemPrompt: store.settings.systemPrompt });
+  const archive = await store.archives.start({ ...entry, brief: 'Проверить сохранение и воспроизведение разговора.', recordAudio: true,
+    planningPrompt: store.settings.planningPrompt, livePrompt: store.settings.livePrompt });
   archive.record({ type: 'transcript', speaker: 'voice', text: 'Здравствуйте. Я ваш помощник. Подойдёт ли вторник в десять утра?', receivedAtMs: now, cursor: 1 });
   archive.record({ type: 'transcript', speaker: 'recipient', text: 'Да, вторник подходит. Спасибо.', receivedAtMs: now + 5000, cursor: 2 });
   const pcm = Buffer.alloc(64000);

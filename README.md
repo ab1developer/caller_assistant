@@ -4,7 +4,7 @@ A Windows desktop assistant that makes outbound phone calls through your SIP acc
 
 ## Open the updated app
 
-After building, run `zadarma-call-desk/release/win-unpacked/Call Desk.exe` or install `zadarma-call-desk/release/Call Desk Setup 1.3.0.exe`. The installer includes Python, SIP, speech recognition, and starter voices.
+After building, run `zadarma-call-desk/release/win-unpacked/Call Desk.exe` or install `zadarma-call-desk/release/Call Desk Setup 1.5.2.exe`. The installer includes Python, SIP, speech recognition, and starter voices.
 
 Install Ollama separately and keep it running. The default model is `llama3.1:latest`. You can pull it with `ollama pull llama3.1:latest` or choose another installed local model in Settings.
 
@@ -35,13 +35,25 @@ Select the conversation language and a matching Piper voice in Settings. The cat
 
 English recognition uses Whisper base; other languages use Whisper small with a wider beam. Speech recognition can mishear names, numbers and dates. Review important decisions and use the archived audio to check the actual speech.
 
-## Conversation archive and system prompt
+Turn on **Detect the recipient’s language during calls** to use multilingual Whisper small. The assistant switches to a matching installed voice when it confidently detects a different language, and records the change in the transcript. Use **Call language** during a call to pick an installed language yourself.
+
+Call Desk follows the reviewed goal through spoken menus. It can send an offered keypad digit or say an offered option, then wait for the next prompt. It asks for help when the menu is unclear or repeats. The manual keypad remains available.
+
+To authorize a voicemail, include it in your desktop call request. Open **Add voicemail to request** and enter the exact text, or ask explicitly in the chat for the assistant to draft a message. The review card shows the exact approved text. If the card says **Call without voicemail**, use **Add voicemail to request**, enter the message, and send the updated request before dialing. The assistant can select a mailbox’s offered voice-message option, then waits for a tone or a clear invitation to record. It plays the approved message once, then requests hangup. **Voicemail played** means Call Desk finished sending the message audio. If it cannot establish recording readiness, it reports **Voicemail uncertain**.
+
+During a call, **Send** gives the assistant a private instruction, including when a decision is pending. To relay the exact words in the message box to a person after a decision request, use **Speak exact words**. Voicemail uses the text approved on the call card.
+
+Use **Delete prompt** in the Assistant to remove a planning prompt and discard later replies and unplaced call briefs that used it.
+
+## Conversation archive and prompt preferences
 
 New conversations are archived by default. In **Call history**, search by title or number, open the archive to read both speakers' transcript and owner updates, and load the audio recording for playback and seeking. Archives remain available after restart. Older calls made before archiving was added have metadata only. Simulated calls normally have a transcript but no carrier audio.
 
-Settings separately control saving transcripts and audio for future calls. Disabling saving does not erase existing archives. Both transcript and audio are encrypted on disk. The native worker mixes incoming and outgoing audio in memory and streams PCM chunks to the parent for encryption; no plaintext temporary WAV recording is created. A damaged or interrupted final frame does not discard earlier complete frames. Archives are retained until the user manages their files; no automatic expiry is implemented.
+Settings separately control saving transcripts and audio for future calls. Disabling saving does not erase existing archives. Both transcript and audio are encrypted on disk. The native worker mixes incoming and outgoing audio in memory and streams PCM chunks to the parent for encryption; no plaintext temporary WAV recording is created. A damaged or interrupted final frame does not discard earlier complete frames. Use **Delete call record** to remove a finished call’s transcript, audio, and history entry after any carrier recovery is resolved. Call Desk retains the request ID to prevent duplicate dialing.
 
-Under **System prompt**, enable and enter custom model instructions (up to 8000 characters). These apply to call planning and spoken dialogue, are encrypted with settings, and are captured in each archived call's context. Built-in number validation, review/confirmation, local-only processing and owner-decision rules remain in force. The selected voice language is applied to recognition and dialogue as well as speech synthesis.
+Under **Advanced prompt settings**, enter separate **Call planning preferences** and **Live call preferences** (up to 8,000 characters each). Enable **Apply custom preferences** and save settings to use them. **Reset to default** clears the selected field. **Preview call plan** tests a sample request with your draft planning preferences and saved local model. The preview has no call action. Existing profiles copy the previous shared system prompt into both fields and preserve its enabled state.
+
+Use **Manage templates** in the Assistant to add, edit, or remove saved request templates. Selecting a template fills the message box for editing before you send it. Call Desk encrypts preferences and templates with settings and saves the effective preferences with archived calls. Built-in number validation, review and confirmation, local-only processing, and owner-decision rules continue to apply.
 
 One call runs at a time. Keep Call Desk, Ollama and the PC running. Initial model loading can take longer than subsequent replies. The chosen 1–30 minute limit requests hangup. Verify an unconfirmed call in your SIP account.
 

@@ -3,23 +3,49 @@ import { validateVoice } from './voices.mjs';
 const hostname = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const stunAddress = /^([^:]+)(?::([0-9]{1,5}))?$/;
 
+const defaultTemplates = Object.freeze([
+  Object.freeze({ name: 'Ask a quick question', text: 'Call [international phone number] and ask about their opening hours this weekend.' }),
+  Object.freeze({ name: 'Arrange an appointment', text: 'Call [international phone number] and ask for an appointment on [day]. Check with me before agreeing to a different day.' }),
+]);
+
 export const defaults = Object.freeze({
   openaiKey: '', sipHost: '', sipPort: 5061, sipDomain: '', sipUsername: '', sipAuthUsername: '',
   sipPassword: '', sipStunServer: '', callerNumber: '',
   allowedPrefixes: '', ownerName: '', plannerModel: 'llama3.1:latest', maxMinutes: 5,
   ollamaOrigin: 'http://127.0.0.1:11434', speechLanguage: 'en',
-  voiceId: 'en_US-joe-medium', voiceSpeaker: 0, systemPrompt: '', useSystemPrompt: false,
+  voiceId: 'en_US-joe-medium', voiceSpeaker: 0, detectCallLanguage: false,
+  planningPrompt: '', livePrompt: '', useSystemPrompt: true, requestTemplates: defaultTemplates,
   archiveEnabled: true, recordAudio: true,
 });
 
+export function splitLegacyPrompt(input) {
+  if (!Object.hasOwn(input, 'systemPrompt')) return input;
+  const { systemPrompt, ...settings } = input;
+  return { ...settings, planningPrompt: settings.planningPrompt ?? systemPrompt, livePrompt: settings.livePrompt ?? systemPrompt };
+}
+
+function validateTemplates(templates) {
+  if (!Array.isArray(templates) || templates.length > 8) throw new Error('Save up to eight request templates.');
+  return templates.map(template => {
+    if (typeof template?.name !== 'string' || !template.name.trim() || template.name.length > 60 ||
+      typeof template.text !== 'string' || !template.text.trim() || template.text.length > 2000) {
+      throw new Error('Each template needs a name up to 60 characters and a request up to 2,000 characters.');
+    }
+    return { name: template.name.trim(), text: template.text.trim() };
+  });
+}
+
 export function validateSettings(input, previous = defaults) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid settings.');
-  const value = { ...defaults, ...previous };
+  input = splitLegacyPrompt(input);
+  const value = { ...defaults, ...splitLegacyPrompt(previous) };
   for (const name of Object.keys(defaults)) {
     if (!(name in input)) continue;
-    if (['archiveEnabled', 'recordAudio', 'useSystemPrompt'].includes(name)) {
+    if (['archiveEnabled', 'recordAudio', 'useSystemPrompt', 'detectCallLanguage'].includes(name)) {
       if (typeof input[name] !== 'boolean') throw new Error(`Invalid ${name}.`);
       value[name] = input[name];
+    } else if (name === 'requestTemplates') {
+      value[name] = validateTemplates(input[name]);
     } else if (name === 'voiceSpeaker') {
       if (!Number.isInteger(input[name])) throw new Error('Invalid speaker selection.');
       value[name] = input[name];
@@ -30,7 +56,8 @@ export function validateSettings(input, previous = defaults) {
       if (!Number.isInteger(input[name]) || input[name] < 1 || input[name] > 65535) throw new Error('SIP TLS port must be between 1 and 65535.');
       value[name] = input[name];
     } else {
-      if (typeof input[name] !== 'string' || input[name].length > (name === 'systemPrompt' ? 8000 : 500)) throw new Error(`Invalid ${name}.`);
+      const limit = name === 'planningPrompt' || name === 'livePrompt' ? 8000 : 500;
+      if (typeof input[name] !== 'string' || input[name].length > limit) throw new Error(`Invalid ${name}.`);
       // Empty password fields preserve an existing secret; explicit removal is separate.
       if (['openaiKey', 'sipPassword'].includes(name) && !input[name].trim()) continue;
       value[name] = input[name].trim();

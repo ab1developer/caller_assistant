@@ -1,4 +1,89 @@
 let voices = [], selectedArchive, archiveOffset = 0, archiveItems = [], archiveAudioUrl, previewAudioUrl;
+let archiveListVersion = 0, archiveDetailVersion = 0;
+
+function addTemplateEditor({ name = '', text = '' } = {}) {
+  const row = element('div', 'template-editor-row');
+  const nameLabel = element('label', '', 'Template name');
+  const input = element('input', 'template-name');
+  input.maxLength = 60;
+  input.value = name;
+  nameLabel.append(input);
+  const request = element('label', '', 'Request');
+  const textarea = element('textarea', 'template-text');
+  textarea.rows = 2;
+  textarea.maxLength = 2000;
+  textarea.value = text;
+  request.append(textarea);
+  const remove = element('button', 'secondary template-remove', 'Remove template');
+  remove.type = 'button';
+  remove.addEventListener('click', () => {
+    row.remove();
+    $('add-template').disabled = false;
+    $('add-template').focus();
+  });
+  row.append(nameLabel, request, remove);
+  $('template-editor').append(row);
+  $('add-template').disabled = $('template-editor').childElementCount >= 8;
+  return input;
+}
+
+function renderRequestTemplates(templates) {
+  $('request-template').replaceChildren(new Option('Use a saved template', ''),
+    ...templates.map((template, index) => new Option(template.name, String(index))));
+  $('request-template').disabled = templates.length === 0;
+  $('template-editor').replaceChildren();
+  $('add-template').disabled = false;
+  templates.forEach(template => addTemplateEditor(template));
+}
+
+function readRequestTemplates() {
+  return [...$('template-editor').children].map(row => ({
+    name: row.querySelector('.template-name').value,
+    text: row.querySelector('.template-text').value,
+  }));
+}
+
+$('add-template').addEventListener('click', () => addTemplateEditor().focus());
+$('manage-templates').addEventListener('click', () => {
+  switchView('settings');
+  $('template-settings').scrollIntoView({ block: 'start' });
+  ($('template-editor').querySelector('input') || $('add-template')).focus();
+});
+$('request-template').addEventListener('change', event => {
+  const picker = event.target;
+  if (picker.value === '') return;
+  const template = status.settings.requestTemplates[Number(picker.value)];
+  picker.value = '';
+  if (!template || (current && !terminal.has(current.state))) return;
+  if ($('prompt').value.trim() && !window.confirm('Replace the draft in the message box with this template?')) return;
+  $('prompt').value = template.text;
+  $('prompt').focus();
+  const placeholder = /\[[^\[\]]+\]/.exec(template.text);
+  if (placeholder) $('prompt').setSelectionRange(placeholder.index, placeholder.index + placeholder[0].length);
+});
+
+document.querySelectorAll('[data-reset-prompt]').forEach(button => button.addEventListener('click', () => {
+  const field = $(button.dataset.resetPrompt);
+  field.value = '';
+  field.focus();
+}));
+$('preview-plan').addEventListener('click', async () => {
+  const request = $('plan-preview-request').value.trim();
+  const output = $('plan-preview-result');
+  if (!request) {
+    output.textContent = 'Enter a sample request to preview.';
+    $('plan-preview-request').focus();
+    return;
+  }
+  $('preview-plan').disabled = true;
+  output.textContent = 'Preparing a local preview…';
+  try {
+    const plan = await api('/plan/preview', { request, planningPrompt: $('planningPrompt').value, useSystemPrompt: $('useSystemPrompt').checked });
+    output.textContent = plan.reply;
+    if (plan.ready) output.append(planDetails(plan, 'PLAN PREVIEW'));
+  } catch (error) { output.textContent = error.message; }
+  finally { $('preview-plan').disabled = false; }
+});
 
 async function audioRequest(path, body) {
   const response = await fetch('/api' + path, { method: body === undefined ? 'GET' : 'POST',
@@ -13,8 +98,19 @@ async function refreshVoices() {
     .sort((a, b) => a.languageName.localeCompare(b.languageName, 'en'));
   $('speechLanguage').replaceChildren(...languages.map(voice => new Option(voice.languageName, voice.language)));
   $('speechLanguage').value = status.settings.speechLanguage;
+  const installedLanguages = new Set(voices.filter(voice => voice.installed).map(voice => voice.language));
+  $('live-language').replaceChildren(new Option('Choose an installed language', ''), ...languages
+    .filter(voice => installedLanguages.has(voice.language)).map(voice => new Option(voice.languageName, voice.language)));
+  $('live-language').value = current?.language ?? '';
   renderVoices(status.settings.voiceId);
 }
+$('live-language').addEventListener('change', async () => {
+  if (!$('live-language').value || !current) return;
+  $('live-language').disabled = true;
+  try { await api(`/calls/${current.id}/language`, { language: $('live-language').value }); }
+  catch (error) { $('live-language').value = current?.language ?? ''; toast(error.message, true); }
+  finally { $('live-language').disabled = false; }
+});
 function renderVoices(preferred) {
   const available = voices.filter(voice => voice.language === $('speechLanguage').value);
   $('voiceId').replaceChildren(...available.map(voice => new Option(`${voice.name} · ${voice.locale} · ${voice.quality}${voice.installed ? ' ✓' : ''}`, voice.id)));
@@ -52,7 +148,9 @@ $('install-voice').addEventListener('click', async () => {
     }
     if (task.state !== 'complete') throw new Error(task.error || 'Voice download did not finish.');
     const selected = $('voiceId').value;
-    voices = (await api('/voices')).voices; renderVoices(selected);
+    const language = $('speechLanguage').value;
+    await refreshVoices();
+    $('speechLanguage').value = language; renderVoices(selected);
     $('voice-download').textContent = 'Voice downloaded. Preview it and save your settings.';
   } catch (error) { toast(error.message, true); $('voice-download').textContent = error.message; }
   finally { voiceChanged(); }
@@ -70,7 +168,9 @@ $('preview-voice').addEventListener('click', async () => {
   finally { voiceChanged(); }
 });
 async function loadArchiveList() {
+  const version = ++archiveListVersion;
   const result = await api(`/archive?query=${encodeURIComponent($('archive-search').value)}&offset=${archiveOffset}`);
+  if (version !== archiveListVersion) return;
   if (!archiveOffset) archiveItems = result.items;
   else archiveItems = [...new Map([...archiveItems, ...result.items].map(item => [item.id, item])).values()];
   renderHistory(archiveItems);
@@ -83,7 +183,9 @@ function clearArchiveAudio() {
   if (archiveAudioUrl) URL.revokeObjectURL(archiveAudioUrl); archiveAudioUrl = undefined;
 }
 async function openArchive(id) {
+  const version = ++archiveDetailVersion;
   const archive = await api('/archive/' + id);
+  if (version !== archiveDetailVersion) return;
   selectedArchive = id; clearArchiveAudio();
   $('archive-detail').classList.remove('hidden');
   $('archive-title').textContent = archive.title;
@@ -101,10 +203,19 @@ async function openArchive(id) {
       $('archive-transcript').append(turn); turns++;
     } else if (event.type === 'controller_update') $('archive-transcript').append(element('p', 'transcript-event', `Your instruction: ${event.text}`));
     else if (event.type === 'decision_requested' && event.question) $('archive-transcript').append(element('p', 'transcript-event', `Decision needed: ${event.question}`));
+    else if (['call_note', 'call_outcome', 'call_language'].includes(event.type)) $('archive-transcript').append(element('p', 'transcript-event', event.text));
   }
   if (!turns) $('archive-transcript').append(element('p', 'field-note', 'No speech was transcribed for this call.'));
-  if (archive.systemPrompt) {
-    const details = element('details'); details.append(element('summary', '', 'System prompt for this call'), element('pre', '', archive.systemPrompt)); $('archive-transcript').append(details);
+  for (const [label, text] of [
+    ['Approved voicemail', archive.voicemailMessage],
+    ['Call planning preferences', archive.planningPrompt], ['Live call preferences', archive.livePrompt],
+    ['System prompt for this call', archive.systemPrompt],
+  ]) {
+    if (text) {
+      const details = element('details');
+      details.append(element('summary', '', label), element('pre', '', text));
+      $('archive-transcript').append(details);
+    }
   }
   $('archive-detail').scrollIntoView({ block: 'nearest' });
 }
@@ -119,5 +230,38 @@ $('load-archive-audio').addEventListener('click', async () => {
   } catch (error) { toast(error.message, true); }
   finally { $('load-archive-audio').disabled = false; }
 });
-$('close-archive').addEventListener('click', () => { selectedArchive = undefined; clearArchiveAudio(); $('archive-detail').classList.add('hidden'); });
+function closeArchive() {
+  archiveDetailVersion++;
+  selectedArchive = undefined;
+  clearArchiveAudio();
+  $('archive-detail').classList.add('hidden');
+  for (const id of ['archive-title', 'archive-meta', 'archive-brief', 'archive-transcript', 'archive-audio-note']) $(id).replaceChildren();
+}
+$('close-archive').addEventListener('click', closeArchive);
+async function deleteArchive(call, button) {
+  if (!window.confirm(`Permanently delete the call record for ${call.title || call.number}, including its saved transcript and recording?`)) return;
+  button.disabled = true;
+  try {
+    await api('/archive/' + call.id, { confirmed: true });
+    archiveDetailVersion++;
+    if (selectedArchive === call.id) closeArchive();
+    if (current?.id === call.id) {
+      current = undefined;
+      generation++;
+      resetTranscript();
+      $('call-state').textContent = 'No active call';
+      $('call-title').textContent = 'Ready when you are';
+      $('call-number').textContent = 'Your call will appear here.';
+      $('call-duration').textContent = '';
+      $('call-actions').classList.add('hidden');
+      $('template-picker').classList.remove('hidden');
+      $('voicemail-request').classList.remove('hidden');
+    }
+    archiveOffset = 0;
+    archiveItems = [];
+    await loadArchiveList();
+    toast('Call record deleted.');
+  } catch (error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+}
 init().catch(error => toast(error.message, true));

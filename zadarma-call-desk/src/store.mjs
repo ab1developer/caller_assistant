@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile, rename, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
-import { defaults } from './config.mjs';
+import { defaults, splitLegacyPrompt } from './config.mjs';
 import { ArchiveStore } from './archive.mjs';
 
 export class Store {
@@ -18,7 +18,7 @@ export class Store {
     const config = await this.read('settings.enc');
     if (config) {
       const saved = JSON.parse(this.decrypt(config));
-      this.settings = { ...defaults, ...saved };
+      this.settings = { ...defaults, ...splitLegacyPrompt(saved) };
       // Older profiles had an implicit SIP server and STUN endpoint.
       if (!Object.hasOwn(saved, 'sipHost') && (saved.sipUsername || saved.sipPassword)) {
         this.settings.sipHost = 'sip.zadarma.com';
@@ -28,6 +28,10 @@ export class Store {
     }
     const journal = await this.read('calls.json');
     if (journal) this.journal = JSON.parse(journal.toString());
+    for (const entry of this.journal.calls.filter(call => call.deleting)) {
+      // Resume a deletion after an interrupted shutdown. Locked files can be retried in history.
+      await this.deleteCallRecord(entry).catch(() => {});
+    }
     // A process restart loses the control connection; never silently redial.
     return this;
   }
@@ -46,8 +50,18 @@ export class Store {
     return operation;
   }
   async saveSettings(settings) {
+    settings = splitLegacyPrompt(settings);
     await this.write('settings.enc', this.encrypt(JSON.stringify(settings)));
     this.settings = { ...settings };
   }
   async saveJournal() { await this.write('calls.json', JSON.stringify(this.journal)); }
+  async deleteCallRecord(entry) {
+    entry.deleting = true;
+    await this.saveJournal();
+    await this.archives.remove(entry.id);
+    const index = this.journal.calls.indexOf(entry);
+    this.journal.calls[index] = { id: entry.id, deleted: true };
+    try { await this.saveJournal(); }
+    catch (error) { this.journal.calls[index] = entry; throw error; }
+  }
 }

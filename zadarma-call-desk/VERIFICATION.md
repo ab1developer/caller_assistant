@@ -1,4 +1,45 @@
-# Call Desk 1.3.0 verification
+# Call Desk verification
+
+## Windows 1.5.2
+
+Verified on Windows on 2026-12-04.
+
+- All **44 automated tests** passed. The tests cover the explicit voicemail field, the review controls, common Russian voicemail instructions, required call confirmation, and separation of a callback number from the destination. A simulated call verified that only the approved text was passed to the call transport and saved in the encrypted archive.
+- The packaged app and installed Ollama model produced a revised review with the exact voicemail and original number in a separate test profile. The check stopped at call review. The Windows computer-use helper was unavailable for visual inspection.
+
+## Windows 1.5.1
+
+Verified on Windows on 2026-12-04.
+
+- All **43 automated tests** passed. Regression coverage includes the mailbox greeting with post-recording keypad instructions, the recording option in the callback menu, a stale tone and repeated prompts, and blocking verbatim playback of a private controller update. The desktop integration checks that **Send** and **Speak exact words** use separate call controls.
+- Local Piper-to-Whisper synthesis and recognition replay identified the recording invitation and option 7 from synthetic mail-system prompts. The native SIP/SRTP loopback test verified speech, keypad tone delivery, and hangup.
+- The native visual check was blocked because the Windows computer-use helper was unavailable. Public-carrier recording was outside these checks.
+
+## Windows 1.5.0
+
+Verified on Windows on 2026-12-04.
+
+- All **40 automated tests** passed. The tests cover migrating the shared prompt, keeping planning and live preferences separate, saving and selecting templates, resetting a preference, and previewing a plan without saving settings or creating a callable plan. Existing calling, voicemail and archive checks also passed.
+- The packaged app used local Ollama to preview a plan in a dedicated QA profile. The package saved distinct prompt preferences and request templates and passed voice preview and Windows-encrypted archive checks. No public number was dialed.
+- The desktop controls passed the DOM integration test. The native visual walkthrough was blocked because the Windows computer-use helper was unavailable.
+
+## Windows 1.4.1
+
+Verified on Windows on 2026-12-04.
+
+- All **38 automated tests** passed. Regression coverage includes preserving a supplied voicemail verbatim, rejecting a destination mismatch, and invalidating the previous call card on a new planning turn.
+- The unpacked Windows app and installed Ollama model produced the exact voicemail from an explicit request. A follow-up revocation removed it from the next review. The check used a separate test profile and stopped at call review.
+
+## Windows 1.4.0
+
+Verified on Windows on 2026-12-03.
+
+- All **37 automated tests** passed. The suite covers prompt authorization and revocation for voicemail, playback after a recording cue, offered keypad and spoken options, language switching before a response, and deleting prompts and call records. Deletion checks include removal of encrypted archive files and retention of request IDs.
+- The installed local Ollama model produced a reviewed voicemail draft and chose the menu option that matched the call goal in a scripted dialogue. The scripted call used a simulated worker.
+- Native Windows checks passed Russian detection and synthesis, single-tone detection on synthetic samples, SIP/SRTP loopback speech and keypad delivery, and hangup. The fake-carrier gateway check used simulated TLS.
+- The unpacked Windows app opened with a dedicated QA profile and passed voice preview, encrypted archive and settings smoke checks, including persisting language detection and deleting a synthetic recording. The Windows session was locked during the visual walkthrough. The desktop flows were exercised in the isolated DOM integration test. Public-carrier calls remain unverified.
+
+## Windows 1.3.0
 
 Verified on Windows on 2026-11-29.
 

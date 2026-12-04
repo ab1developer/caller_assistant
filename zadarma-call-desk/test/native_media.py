@@ -22,6 +22,9 @@ sink = AudioPort(lambda pcm: captured.extend(pcm))
 class TestCall(pj.Call):
     def __init__(self, account, call_id=pj.PJSUA_INVALID_ID):
         super().__init__(account, call_id); self.connected = False; self.media = None; self.ended = False
+        self.keypad = []
+    def onDtmfDigit(self, event):
+        self.keypad.append(event.digit)
     def onCallState(self, _):
         info = self.getInfo()
         if info.state == pj.PJSIP_INV_STATE_CONFIRMED: self.connected = True
@@ -65,6 +68,12 @@ while time.monotonic() < deadline:
 print('Media samples:', len(captured), 'source requests:', getattr(source, 'requested_count', 0), 'sink frames:', getattr(sink, 'received_count', 0), flush=True)
 text = speech.recognize(bytes(captured)) if captured else ''
 print('Piper -> native SIP/SRTP -> Whisper:', text, flush=True)
+outgoing.dialDtmf('2')
+deadline = time.monotonic() + 2
+while not account.incoming.keypad and time.monotonic() < deadline:
+    ep.libHandleEvents(20)
+assert account.incoming.keypad == ['2'], account.incoming.keypad
+print('Native keypad digit over negotiated media: passed', flush=True)
 source.stopTransmit(outgoing.media); account.incoming.media.stopTransmit(sink)
 outgoing.hangup(pj.CallOpParam())
 deadline = time.monotonic() + 3

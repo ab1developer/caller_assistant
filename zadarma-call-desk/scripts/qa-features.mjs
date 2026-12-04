@@ -35,8 +35,9 @@ const preview = await request('/voices/preview', { speechLanguage: 'ru', voiceId
 assert.equal(preview.subarray(0, 4).toString(), 'RIFF');
 assert.ok(preview.length > 10000);
 await request('/settings', { speechLanguage: 'ru', voiceId: 'ru_RU-denis-medium', voiceSpeaker: 0,
-  useSystemPrompt: true, systemPrompt: 'Говори кратко и вежливо.', archiveEnabled: true, recordAudio: true });
+  useSystemPrompt: true, planningPrompt: 'Уточняй детали.', livePrompt: 'Говори кратко и вежливо.', archiveEnabled: true, recordAudio: true });
 const { settings } = await request('/status');
 assert.equal(settings.voiceId, 'ru_RU-denis-medium');
-assert.equal(settings.systemPrompt, 'Говори кратко и вежливо.');
+assert.equal(settings.planningPrompt, 'Уточняй детали.');
+assert.equal(settings.livePrompt, 'Говори кратко и вежливо.');
 console.log('Packaged voice catalog, Russian preview, Windows-encrypted transcript/audio, and custom prompt: passed');
