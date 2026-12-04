@@ -1,14 +1,14 @@
-# Call Desk 1.3.0
+# Call Desk 1.5.2
 
 A Windows desktop assistant that makes outbound phone calls through your SIP account. AI processing runs on your own PC without a cloud AI key.
 
 ## Open the updated app
 
-After building, run `zadarma-call-desk/release/win-unpacked/Call Desk.exe` or install `zadarma-call-desk/release/Call Desk Setup 1.5.2.exe`. The installer includes Python, SIP, speech recognition, and starter voices.
+Run `Call Desk Setup 1.5.2.exe` to install the app. The versioned build described under [Development](#development) writes the installer to `zadarma-call-desk/release/1.5.2/`. To run the unpacked build directly, open `win-unpacked/Call Desk.exe` in that folder. The installer includes Python, SIP, speech recognition, and starter voices.
 
 Install Ollama separately and keep it running. The default model is `llama3.1:latest`. You can pull it with `ollama pull llama3.1:latest` or choose another installed local model in Settings.
 
-The upgrade reuses your existing Windows profile, including your encrypted account settings and call history. An upgrade fills in the server and STUN settings that earlier releases used implicitly. **Disconnect account** clears saved credentials and resets preferences.
+An upgrade reuses your existing Windows profile, including your encrypted account settings and call history. Older profiles that relied on implicit SIP server and STUN settings receive those values during migration. A previous shared system prompt is copied into the separate planning and live-call fields, with its enabled state preserved. **Disconnect account** clears saved credentials and resets preferences.
 
 ## Set up
 
@@ -25,39 +25,45 @@ The **Try a simulated call** button works without SIP credentials or Ollama infe
 
 ## Ask for a real call
 
-Supply an actual destination you authorize and the objective, for example:
+Include the full international number and what the assistant should do. A typical request looks like this.
 
 > Call +[country code and number] and ask whether Monday afternoon is available. Check with me before agreeing to another day. Introduce yourself as my AI assistant.
 
-Review the generated number and brief, then click **Call this number**. The app connects to the configured SIP server and the local AI starts when the recipient answers. You can follow the transcript, send updated instructions, answer decision requests, press keypad tones, or end the call.
+Review the generated number and brief. The button says **Call with voicemail ready** when a message is approved, or **Call without voicemail** when there’s no approved message. The app connects through your SIP provider after you confirm.
 
-Select the conversation language and a matching Piper voice in Settings. The catalog contains 82 voices in 34 languages; English Joe and LJSpeech and Russian Denis are bundled. Other voices download on demand, with progress and integrity checks. Use the preview button before saving a voice. Multispeaker models also expose a speaker selector. Voice files and model cards are pinned to one catalog revision. This version takes turns: recognition is suppressed during AI playback to avoid echo feedback. The recipient does not need the app or an AI account.
+### Leave a voicemail
 
-English recognition uses Whisper base; other languages use Whisper small with a wider beam. Speech recognition can mishear names, numbers and dates. Review important decisions and use the archived audio to check the actual speech.
+In the desktop Assistant, open **Add voicemail to request** and enter the exact text, or explicitly ask in the chat for the assistant to draft a message. If the review says **Call without voicemail**, use **Add voicemail to request**, enter your message, and send the updated request. Check that the revised card shows the intended number and message before dialing.
 
-Turn on **Detect the recipient’s language during calls** to use multilingual Whisper small. The assistant switches to a matching installed voice when it confidently detects a different language, and records the change in the transcript. Use **Call language** during a call to pick an installed language yourself.
+Call Desk can select a mailbox’s offered voice-message option. It waits for a tone or a clear invitation to record, plays the approved message once, and requests hangup. **Voicemail played** means Call Desk finished sending the message audio. **Voicemail uncertain** means it could not establish recording readiness or complete playback. **Voicemail reached · no message authorized** means the call reached a mailbox without an approved message in its review.
 
-Call Desk follows the reviewed goal through spoken menus. It can send an offered keypad digit or say an offered option, then wait for the next prompt. It asks for help when the menu is unclear or repeats. The manual keypad remains available.
+### Follow and steer a call
 
-To authorize a voicemail, include it in your desktop call request. Open **Add voicemail to request** and enter the exact text, or ask explicitly in the chat for the assistant to draft a message. The review card shows the exact approved text. If the card says **Call without voicemail**, use **Add voicemail to request**, enter the message, and send the updated request before dialing. The assistant can select a mailbox’s offered voice-message option, then waits for a tone or a clear invitation to record. It plays the approved message once, then requests hangup. **Voicemail played** means Call Desk finished sending the message audio. If it cannot establish recording readiness, it reports **Voicemail uncertain**.
+Read the transcript and use **Send** to give the assistant private guidance, including when a decision is pending. After a decision request, use **Speak exact words** to relay the text in the message box to a person. Voicemail uses the text approved on the call card.
 
-During a call, **Send** gives the assistant a private instruction, including when a decision is pending. To relay the exact words in the message box to a person after a decision request, use **Speak exact words**. Voicemail uses the text approved on the call card.
+Call Desk follows the reviewed goal through voice menus. It can send an offered keypad digit or say an offered option, then wait for the next prompt. It asks for help when the menu is unclear or repeats. You can also use the manual keypad or end the call.
 
-Use **Delete prompt** in the Assistant to remove a planning prompt and discard later replies and unplaced call briefs that used it.
+Only one call runs at a time. Keep Call Desk, Ollama and the PC running. The configured 1–30 minute call limit requests hangup. If the call ends with **Check with provider**, verify the call in your SIP account. Your SIP provider’s charges and account restrictions apply.
 
-## Conversation archive and prompt preferences
+## Language and voice
+
+Select a preferred call language and a matching Piper voice in Settings. Call Desk lists 82 voices in 34 languages. It bundles English Joe, English LJSpeech and Russian Denis. Additional voices download on demand with integrity checks and model cards. Use **Preview voice** to hear your selection. Multispeaker models also offer a speaker selector.
+
+Turn on **Detect the recipient’s language during calls** to use multilingual Whisper small. The assistant switches when it confidently detects a different language with a matching installed voice, and records the change in the transcript. Use **Call language** during a call to choose an installed language manually. Fixed English uses Whisper base, and other fixed languages use Whisper small.
+
+Call audio takes turns. Recognition pauses during AI playback to reduce echo. Speech recognition can mishear names, numbers and dates, so review important decisions against the recording. The recipient uses an ordinary phone.
+
+## Conversation archive
 
 New conversations are archived by default. In **Call history**, search by title or number, open the archive to read both speakers' transcript and owner updates, and load the audio recording for playback and seeking. Archives remain available after restart. Older calls made before archiving was added have metadata only. Simulated calls normally have a transcript but no carrier audio.
 
-Settings separately control saving transcripts and audio for future calls. Disabling saving does not erase existing archives. Both transcript and audio are encrypted on disk. The native worker mixes incoming and outgoing audio in memory and streams PCM chunks to the parent for encryption; no plaintext temporary WAV recording is created. A damaged or interrupted final frame does not discard earlier complete frames. Use **Delete call record** to remove a finished call’s transcript, audio, and history entry after any carrier recovery is resolved. Call Desk retains the request ID to prevent duplicate dialing.
+Settings separately control transcripts and audio for future calls. To delete existing content, use **Delete call record** after a call and any carrier recovery are complete. This removes the transcript, audio and visible history entry. Call Desk keeps the request ID to prevent duplicate dialing.
 
-Under **Advanced prompt settings**, enter separate **Call planning preferences** and **Live call preferences** (up to 8,000 characters each). Enable **Apply custom preferences** and save settings to use them. **Reset to default** clears the selected field. **Preview call plan** tests a sample request with your draft planning preferences and saved local model. The preview has no call action. Existing profiles copy the previous shared system prompt into both fields and preserve its enabled state.
+## Prompt preferences and templates
 
-Use **Manage templates** in the Assistant to add, edit, or remove saved request templates. Selecting a template fills the message box for editing before you send it. Call Desk encrypts preferences and templates with settings and saves the effective preferences with archived calls. Built-in number validation, review and confirmation, local-only processing, and owner-decision rules continue to apply.
+Under **Advanced prompt settings**, enter separate **Call planning preferences** and **Live call preferences**, up to 8,000 characters each. Enable **Apply custom preferences** and save settings to use them. **Reset to default** clears the selected field. **Preview call plan** tests a sample request with your draft planning preferences and saved local model, without dialing or saving the draft.
 
-One call runs at a time. Keep Call Desk, Ollama and the PC running. Initial model loading can take longer than subsequent replies. The chosen 1–30 minute limit requests hangup. Verify an unconfirmed call in your SIP account.
-
-Your SIP provider's call charges and account restrictions apply.
+Use **Manage templates** in the Assistant to add, edit, or remove up to eight templates. Selecting a template fills the message box for editing before you send it. **Delete prompt** removes a planning request and discards later replies and unplaced call briefs that used it. Call Desk encrypts saved prompt preferences and templates with settings and stores the effective preferences alongside archived calls. Built-in number validation, call confirmation and voicemail approval apply to every desktop call.
 
 ## Optional MCP connection
 
@@ -65,7 +71,7 @@ Keep the desktop app open and copy the configuration from **Settings → Connect
 
 Tools: `caller_status`, `start_call`, `get_call`, `steer_call`, `end_call`, `list_call_archive`, `read_call_archive`.
 
-An external AI client should check status first, place calls only to destinations explicitly authorized by the user, and supervise by polling `get_call`. Reuse the same request UUID after an uncertain result. Calls authorized in that client do not show an additional desktop confirmation card. The desktop window can still observe and control them.
+An external AI client should check status first, place calls only to destinations explicitly authorized by the user, and supervise by polling `get_call`. Keep the same request UUID when checking an uncertain result. The external client handles authorization for calls it starts, and the desktop window can observe and control them. Use the desktop call request when you want to approve a voicemail message for playback.
 
 This does not install a ChatGPT Web connector. Also, local speech inside Call Desk does not make an external AI client's own processing local; choose that client separately if that matters.
 
@@ -101,9 +107,9 @@ flowchart LR
 
 ### Call lifecycle
 
-1. **Plan and authorize.** The desktop sends the task to `POST /api/plan`. The planner asks Ollama for the destination and brief, then checks that the user actually supplied the number. The user reviews that plan before dialing. An MCP client supplies its own authorized destination and brief through `start_call`.
+1. **Plan and authorize.** The desktop sends the task to `POST /api/plan`. The planner asks Ollama for the destination and brief, validates the number against the user’s request, and ties any explicitly requested voicemail to that destination. The user reviews and confirms the call. `POST /api/plan/preview` exercises local planning without creating a callable plan. An MCP client supplies its own authorized destination and brief through `start_call`.
 2. **Record the request and connect.** The service checks the E.164 destination and permitted prefixes. It writes the request UUID and recovery state before starting the worker, so repeating the UUID returns the existing call. The worker registers with the SIP provider through the TLS gateway.
-3. **Listen, respond, and steer.** Whisper transcribes a recipient's turn. Ollama uses that text and the authorized brief to decide what to say. Piper synthesizes the reply, and PJSIP sends it over the encrypted media path. The desktop and MCP client can follow new events from the last cursor, add instructions, and answer a `decision_requested` event when the assistant needs the owner's input.
+3. **Listen, respond, and steer.** Whisper transcribes the recipient. The local call controller checks for mailbox cues and voice menu options. Ollama uses the transcript and authorized brief to guide the conversation. Piper synthesizes replies or the approved voicemail, and PJSIP sends the audio over SRTP. The desktop and MCP client can follow new events from the last cursor, give instructions, and respond when the assistant asks for the owner’s input.
 4. **Finish and recover.** The service saves the final outcome and flushes the archive if enabled. When an answered call disconnects locally without carrier confirmation, the app records `unconfirmed` and keeps a recovery notice so the owner can verify the call before dialing again.
 
 ### Source map
@@ -114,7 +120,7 @@ Paths in this table are relative to the [application directory](zadarma-call-des
 | --- | --- |
 | [`desktop/`](zadarma-call-desk/desktop/) and [`ui/`](zadarma-call-desk/ui/) | Electron startup, Windows encryption, and the screens for planning, monitoring, settings, and history. The preload bridge gives the renderer its local API connection. |
 | [`src/service.mjs`](zadarma-call-desk/src/service.mjs), [`src/planner.mjs`](zadarma-call-desk/src/planner.mjs), and [`src/mcp.mjs`](zadarma-call-desk/src/mcp.mjs) | The shared API, plan validation, durable request IDs, and MCP tools. |
-| [`src/local-call.mjs`](zadarma-call-desk/src/local-call.mjs), [`src/live.mjs`](zadarma-call-desk/src/live.mjs), and [`src/ollama.mjs`](zadarma-call-desk/src/ollama.mjs) | Worker lifecycle, event cursors, local dialogue, and owner handoffs. |
+| [`src/local-call.mjs`](zadarma-call-desk/src/local-call.mjs), [`src/call-routing.mjs`](zadarma-call-desk/src/call-routing.mjs), [`src/live.mjs`](zadarma-call-desk/src/live.mjs), and [`src/ollama.mjs`](zadarma-call-desk/src/ollama.mjs) | Worker lifecycle, voice-menu and mailbox routing, event cursors, local dialogue, and owner handoffs. |
 | [`native/engine.py`](zadarma-call-desk/native/engine.py) and [`src/sip-tunnel.mjs`](zadarma-call-desk/src/sip-tunnel.mjs) | Speech and SIP media, plus the verified TLS signaling hop. The gateway preserves Digest request URIs and established dialog routes for messages such as ACK and BYE. |
 | [`src/store.mjs`](zadarma-call-desk/src/store.mjs) and [`src/archive.mjs`](zadarma-call-desk/src/archive.mjs) | Encrypted user settings and conversation archives, with a separate journal for call metadata and recovery. |
 
@@ -130,7 +136,7 @@ Call Desk adapts the relay, live event stream, and owner-steering design from [D
 - Settings are encrypted with Electron `safeStorage`, backed by Windows DPAPI for the current account. The API excludes saved passwords. A blank password retains the saved value for the same server and account.
 - New profiles use `%APPDATA%/call-desk`. Upgraded installations use their existing profile directory. It contains encrypted `settings.enc`, call metadata in `calls.json`, and a temporary local MCP control token in `connection.json`. The token is removed on normal exit. Do not share these files.
 - Call metadata includes number, task title, timestamps, state and request IDs. The live event buffer still has a 1,500-event limit and 15-minute retention, while enabled archives separately keep the full conversation event stream.
-- Enabled archives save the brief, transcript, owner updates and selected context in DPAPI-encrypted frames under `archives/<call-id>/events.enc`. Audio is saved in independently authenticated AES-256-GCM chunks under `audio.enc`; `archive-key.enc` protects its key with Windows encryption. These files must remain together when backing up the profile. They are tied to the Windows encryption context and are not a portable unencrypted export.
+- Enabled archives save the brief, approved voicemail, transcript, owner updates and effective prompt preferences in DPAPI-encrypted frames under `archives/<call-id>/events.enc`. The native worker keeps recording audio in memory and streams it to the service for encryption. Audio is stored in independently authenticated AES-256-GCM chunks under `audio.enc`, with the key protected by Windows encryption in `archive-key.enc`. Keep these files together when backing up the profile.
 - Downloaded voices are stored under `voices/<catalog-revision>/<voice-id>/` inside the user-data directory. No SIP credentials or conversations are sent to the voice download server.
 - The relay binds to a random loopback port and requires a random bearer token. Host/Origin checks reject cross-site requests. Electron uses a sandboxed, isolated renderer with Node disabled.
 - The app saves intended calls before dialing and uses request UUIDs to prevent duplicate calls. An abrupt shutdown or unconfirmed hangup leaves a recovery notice. Verify that the call ended with the SIP provider shown in the notice before clearing it.
@@ -138,7 +144,7 @@ Call Desk adapts the relay, live event stream, and owner-steering design from [D
 
 ## Verification
 
-See [VERIFICATION.md](zadarma-call-desk/VERIFICATION.md) for checks and limits. Local tests do not prove that your personal SIP credentials, caller ID, provider permissions or real carrier audio will work. Those still require one explicitly authorized live test call after setup.
+Version 1.5.2 passed 44 automated tests and a packaged local Ollama check of the exact voicemail text and reviewed number. The Windows computer-use helper was unavailable for visual inspection. Carrier credentials, caller ID, two-way audio and voicemail delivery need an explicitly authorized live test. [Verification history](zadarma-call-desk/VERIFICATION.md)
 
 ## Development
 
@@ -146,14 +152,20 @@ Development requires Node.js 24 or later. The build expects the portable Python 
 
 ```powershell
 Set-Location .\zadarma-call-desk
-npm ci
-npx install-electron
-npm test
-npm start
-npm run dist
+npm.cmd ci
+npm.cmd exec -- install-electron
+npm.cmd test
+npm.cmd start
 ```
 
-`npm run pack` creates the unpacked app. `npm run dist` creates the Windows NSIS installer. Builds are unsigned. A separate QA data profile can be selected with `--data-dir PATH`; use a dedicated profile for `scripts/qa-desktop.mjs`, which saves and removes dummy credentials.
+Run the installer build from the repository root. Use a separate PowerShell session if the development app is running.
+
+```powershell
+Set-Location .\zadarma-call-desk
+npm.cmd run dist -- --config.directories.output=release/1.5.2
+```
+
+`npm.cmd run pack` creates the unpacked app. Without an output override, `pack` and `dist` write to `release/`. Builds are unsigned. If your shell has `ELECTRON_RUN_AS_NODE=1`, clear it before launching the desktop app. Use `--data-dir PATH` for a dedicated QA profile. The packaged QA scripts save test settings and credentials, so run them only in that profile.
 
 Additional offline native tests:
 
@@ -164,7 +176,7 @@ native/runtime/python.exe test/native_media.py
 node test/native_gateway.mjs
 ```
 
-The media test makes a SIP/SRTP call between loopback endpoints, sends Piper speech, and transcribes the received audio. The gateway test uses a fake local carrier to verify Digest registration and dialog routing. It can use real TLS when given a PEM certificate for `edge.example.test` and its private key as arguments. Both tests run locally.
+The media test connects two loopback SIP/SRTP endpoints and checks Piper speech, transcription, keypad delivery and hangup. The gateway test uses a local fake carrier for Digest registration and dialog routing. Run it with a PEM certificate for `edge.example.test` and the matching key to exercise real TLS. Both tests run locally.
 
 ## Component references
 
